@@ -11,7 +11,6 @@ ignore = [
 [lint.per-file-ignores]
 # Las pruebas tienen correos de ejemplo largos y una imitación de Gemini compacta (una regla por línea)
 "tests/*" = ["E501", "E701", "B023"]
-"bot/tests/*" = ["E501"]
 
 [lint.isort]
-known-first-party = ["airbnb_calendar", "conftest", "test_sincronizador", "index", "_bandeja"]
+known-first-party = ["airbnb_calendar", "conftest"]

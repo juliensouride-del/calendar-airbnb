@@ -35,7 +35,7 @@ def test_confirmacion_titulos_y_descripcion(r0, cfg):
     assert formato.titulo_entrada(e, None, cfg) == "🟢 ENTRADA Corazón de Madrid · 2 pers"
     assert formato.titulo_salida(e, cfg) == "🔴 SALIDA Corazón de Madrid · sale 11:00"
     d = formato.descripcion_entrada(e, None, cfg)
-    assert d == "🕒 Llegada: jue 26/11 a las 15:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002"
+    assert d == "👥 Entran: 2 personas (2 adultos)\n🕒 Llegada: jue 26/11 a las 15:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002"
     assert avisos.avisos_pendientes(e, cfg) == []
 
 
@@ -56,7 +56,7 @@ def test_bebe_cuna_por_regla_luego_confirmada_por_el_huesped(r3, cfg):
     d = formato.descripcion_entrada(e, None, cfg)
     assert "🕒 Llegada: mié 23/09 a las 15:05   ·   Salida: dom 27/09 a las 11:00" in d
     assert "🍼 Cuna: SÍ (lo indica el huésped)" in d
-    assert "👥" not in d, "niños y bebés ya se ven en sofá cama y cuna"
+    assert d.startswith("👥 Entran: 3 personas (2 adultos, 1 bebé)\n"), "la limpieza prepara toallas y camas con esto"
     assert "📝 Peticiones:\n   • Entrada anticipada hacia las 12:00" in d
 
     # La misma petición reformulada igual no se duplica
@@ -204,7 +204,7 @@ def test_descripcion_ordenada_avisos_primero_locker_y_huesped_al_final(r0, cfg):
              sofa={"v": True, "f": "huesped"})
     d = formato.descripcion_entrada(e, None, cfg).split("\n\n")
     assert d[0] == "⏰ PIDE ENTRAR ANTES (a las 12:30). Si lo aceptas, escribe arriba: #entrada 12:30"
-    assert d[1].startswith("🕒 Llegada: jue 26/11 a las 18:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: SÍ (lo indica el huésped)")
+    assert d[1].startswith("👥 Entran: 2 personas (2 adultos)\n🕒 Llegada: jue 26/11 a las 18:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: SÍ (lo indica el huésped)")
     assert d[2] == "📝 Peticiones:\n   • Trona"
     assert d[3] == "🔑 Locker: https://k/1"
     assert d[4] == "👤 Lucia Romero · Código HMTEST0002"
@@ -216,7 +216,7 @@ def test_cada_peticion_de_horario_va_en_su_evento(r0, cfg):
     assert formato.descripcion_salida(e, cfg) == ("⌛ PIDE SALIR DESPUÉS (a las 14:00). Si lo aceptas, escribe arriba: #salida 14:00"
                                                   "\n\n🕒 Salida: mié 02/12 a las 11:00")
     d = formato.descripcion_entrada(e, None, cfg)
-    assert d.startswith("⏰ PIDE ENTRAR ANTES (a las 12:30). Si lo aceptas, escribe arriba: #entrada 12:30\n\n🕒 Llegada:")
+    assert d.startswith("⏰ PIDE ENTRAR ANTES (a las 12:30). Si lo aceptas, escribe arriba: #entrada 12:30\n\n👥 Entran: 2 personas (2 adultos)\n🕒 Llegada:")
     assert "SALIR DESPUÉS" not in d
 
     e["salida_tardia"] = "si"
@@ -393,6 +393,7 @@ def test_titulo_y_descripcion_del_relevo(cfg):
         "🕒 Salida: jue 05/11 a las 11:00\n\n"
         "🧹 Limpieza: 05/11 de 11:00 a 15:00 (el huésped anterior sale ese día a las 11:00)\n\n"
         "🟢 ENTRA: Laura Garcia · Código HMAAAA0002\n"
+        "👥 Entran: 3 personas\n"
         "🕒 Llegada: jue 05/11 a las 18:30   ·   Salida: dom 08/11 a las 11:00\n"
         "🛋️ Sofá cama: no\n"
         "🍼 Cuna: SÍ (lo indica el huésped)\n\n"
@@ -413,9 +414,20 @@ def test_titulo_y_descripcion_del_relevo(cfg):
         "🔴 SALE: Marc Pérez · Código HMAAAA0001\n"
         "🕒 Salida: jue 05/11 a las 14:00 (acordada)\n\n"
         "🟢 ENTRA: Laura Garcia · Código HMAAAA0002\n"
+        "👥 Entran: 3 personas\n"
         "🕒 Llegada: jue 05/11 a las 18:30   ·   Salida: dom 08/11 a las 11:00\n"
         "🛋️ Sofá cama: no\n"
         "🍼 Cuna: SÍ (lo indica el huésped)\n\n"
         "📝 Peticiones:\n"
         "   • Guardar maletas por la mañana\n\n"
         "🔑 Locker: https://k/2")
+
+
+def test_la_descripcion_dice_cuantas_personas_entran_tambien_si_no_se_sabe(r0, cfg):
+    e = reglas.crear_estado(r0)
+    assert formato.linea_personas(e) == "👥 Entran: 2 personas (2 adultos)"
+    e.update(total=1, adultos=1)
+    assert formato.linea_personas(e) == "👥 Entran: 1 persona (1 adulto)"
+    e.update(total=None, adultos=None)
+    assert formato.linea_personas(e).startswith("👥 Entran: ? personas"), "si no se sabe, se dice: no se omite"
+    assert "👥 Entran: ? personas" in formato.descripcion_entrada(e, None, cfg)

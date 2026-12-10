@@ -333,7 +333,7 @@ def test_A5_nombre_corto_de_config_y_formato_antiguo_se_corrigen_sin_correos(tmp
     cal.recalcular_limpiezas(datetime(2026, 10, 8).date(), dias=None)
     ev = s.cal.ev("HMTEST0002")
     assert ev["summary"] == "🟢 ENTRADA Tirso · 2 pers · entra 16:00 ✅"
-    assert ev["description"] == "#entrada 16:00\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n🕒 Llegada: jue 26/11 a las 16:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002", \
+    assert ev["description"] == "#entrada 16:00\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n👥 Entran: 2 personas (2 adultos)\n🕒 Llegada: jue 26/11 a las 16:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002", \
         "del formato anterior solo se conservan las etiquetas de acuerdo"
     assert s.cal.ev("HMTEST0002", "salida")["summary"] == "🔴 SALIDA Tirso · sale 11:00"
     assert leer_estado(cal.buscar_eventos_reserva("HMTEST0002", None, None, None))["alias"] == "Tirso"
@@ -1637,6 +1637,7 @@ def test_R1_la_confirmacion_del_que_entra_junta_la_salida_del_anterior_en_un_rel
         "🕒 Salida: jue 26/11 a las 12:00 (acordada)\n\n"
         "🧹 Limpieza: 26/11 de 12:00 a 15:00 (el huésped anterior sale ese día a las 12:00)\n\n"
         "🟢 ENTRA: Lucia Romero · Código HMTEST0002\n"
+        "👥 Entran: 2 personas (2 adultos)\n"
         "🕒 Llegada: jue 26/11 a las 15:00   ·   Salida: mié 02/12 a las 11:00\n"
         "🛋️ Sofá cama: no\n"
         "🍼 Cuna: no"), "las notas de la salida pasan al relevo; la #entrada de Marc, a su entrada"
@@ -2514,3 +2515,16 @@ def test_R29_lo_anadido_guardado_mal_no_corta_la_ejecucion(tmp_path, guardado):
     assert salida["summary"] == "🔴 SALIDA Lavapiés · sale 11:00"
     assert "airbnb_titulo_mano" not in salida["extendedProperties"]["private"]
     assert _sin_escrituras(s, cal, hoy)
+
+
+def test_un_registro_de_cuando_habia_borradores_se_lee_y_se_guarda_sin_ellos(tmp_path):
+    ruta = tmp_path / "estado.json"
+    ruta.write_text(json.dumps({"inicio": "2026-11-01T00:00:00+00:00", "procesados": {"a": "2026-12-09T10:00:00+00:00"},
+                                "ultima_ok": "2026-12-10T11:00:00+00:00", "borradores": {"b1": "2026-12-09T10:00:00+00:00"},
+                                "privado": "gAAAAAcifrado", "ultimo_aviso": {"bandeja": "2026-12-09T10:00:00+00:00"}}), "utf-8")
+    reg = Registro(ruta)
+    assert reg.procesados == {"a": "2026-12-09T10:00:00+00:00"} and reg.ultima_ok == "2026-12-10T11:00:00+00:00"
+    reg.guardar()
+    guardado = json.loads(ruta.read_text("utf-8"))
+    assert "borradores" not in guardado and "privado" not in guardado, "lo de los borradores desaparece al guardar"
+    assert guardado["procesados"] == {"a": "2026-12-09T10:00:00+00:00"}
