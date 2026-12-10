@@ -2515,3 +2515,16 @@ def test_R29_lo_anadido_guardado_mal_no_corta_la_ejecucion(tmp_path, guardado):
     assert salida["summary"] == "🔴 SALIDA Lavapiés · sale 11:00"
     assert "airbnb_titulo_mano" not in salida["extendedProperties"]["private"]
     assert _sin_escrituras(s, cal, hoy)
+
+
+def test_un_registro_de_cuando_habia_borradores_se_lee_y_se_guarda_sin_ellos(tmp_path):
+    ruta = tmp_path / "estado.json"
+    ruta.write_text(json.dumps({"inicio": "2026-11-01T00:00:00+00:00", "procesados": {"a": "2026-12-09T10:00:00+00:00"},
+                                "ultima_ok": "2026-12-10T11:00:00+00:00", "borradores": {"b1": "2026-12-09T10:00:00+00:00"},
+                                "privado": "gAAAAAcifrado", "ultimo_aviso": {"bandeja": "2026-12-09T10:00:00+00:00"}}), "utf-8")
+    reg = Registro(ruta)
+    assert reg.procesados == {"a": "2026-12-09T10:00:00+00:00"} and reg.ultima_ok == "2026-12-10T11:00:00+00:00"
+    reg.guardar()
+    guardado = json.loads(ruta.read_text("utf-8"))
+    assert "borradores" not in guardado and "privado" not in guardado, "lo de los borradores desaparece al guardar"
+    assert guardado["procesados"] == {"a": "2026-12-09T10:00:00+00:00"}
