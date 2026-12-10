@@ -333,7 +333,7 @@ def test_A5_nombre_corto_de_config_y_formato_antiguo_se_corrigen_sin_correos(tmp
     cal.recalcular_limpiezas(datetime(2026, 10, 8).date(), dias=None)
     ev = s.cal.ev("HMTEST0002")
     assert ev["summary"] == "🟢 ENTRADA Tirso · 2 pers · entra 16:00 ✅"
-    assert ev["description"] == "#entrada 16:00\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n🕒 Llegada: jue 26/11 a las 16:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002", \
+    assert ev["description"] == "#entrada 16:00\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n👥 Entran: 2 personas (2 adultos)\n🕒 Llegada: jue 26/11 a las 16:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002", \
         "del formato anterior solo se conservan las etiquetas de acuerdo"
     assert s.cal.ev("HMTEST0002", "salida")["summary"] == "🔴 SALIDA Tirso · sale 11:00"
     assert leer_estado(cal.buscar_eventos_reserva("HMTEST0002", None, None, None))["alias"] == "Tirso"
@@ -1637,6 +1637,7 @@ def test_R1_la_confirmacion_del_que_entra_junta_la_salida_del_anterior_en_un_rel
         "🕒 Salida: jue 26/11 a las 12:00 (acordada)\n\n"
         "🧹 Limpieza: 26/11 de 12:00 a 15:00 (el huésped anterior sale ese día a las 12:00)\n\n"
         "🟢 ENTRA: Lucia Romero · Código HMTEST0002\n"
+        "👥 Entran: 2 personas (2 adultos)\n"
         "🕒 Llegada: jue 26/11 a las 15:00   ·   Salida: mié 02/12 a las 11:00\n"
         "🛋️ Sofá cama: no\n"
         "🍼 Cuna: no"), "las notas de la salida pasan al relevo; la #entrada de Marc, a su entrada"

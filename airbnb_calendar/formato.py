@@ -189,8 +189,18 @@ def _linea_salida(e: dict, cfg: Config) -> str:
     return f"🕒 Salida: {_cuando_sale(e, cfg)}{acordada}"
 
 
+def linea_personas(e: dict) -> str:
+    """'👥 Entran: 3 personas (2 adultos, 1 bebé)': el equipo de limpieza prepara las toallas y las camas con esto."""
+    if not e["total"] and not e["adultos"]:
+        return "👥 Entran: ? personas (la reserva no lo dice: pregúntalo antes de preparar el piso)"
+    total = e["total"] or e["adultos"]
+    detalle = texto_personas(e).removeprefix(str(total)).strip()
+    return f"👥 Entran: {total} {'persona' if total == 1 else 'personas'}" + (f" {detalle}" if detalle else "")
+
+
 def _datos_entrada(e: dict, cfg: Config) -> list[str]:
-    return [f"🕒 Llegada: {fecha_dia_es(e['checkin'])} a las {llegada_prevista(e, cfg)}   ·   "
+    return [linea_personas(e),
+            f"🕒 Llegada: {fecha_dia_es(e['checkin'])} a las {llegada_prevista(e, cfg)}   ·   "
             f"Salida: {_cuando_sale(e, cfg)}",
             "🛋️ Sofá cama: " + _texto_marca(e, "sofa"),
             "🍼 Cuna: " + _texto_marca(e, "cuna")]
