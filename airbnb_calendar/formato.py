@@ -114,22 +114,39 @@ def aviso_horario(e: dict, tipo: str) -> str | None:
     return f"{icono} PIDE {texto} ({cuando}). Si lo aceptas, escribe arriba: #{tipo} {hora}"
 
 
-def linea_locker(e: dict, tipo: str) -> str | None:
-    """'🔑 Locker: https://… (Buenavista también entra ese día)'. La salida lleva el mismo locker que la entrada."""
+def lineas_locker(e: dict, tipo: str) -> list[str]:
+    """
+    '🔑 Locker: https://…': en la salida, donde deja la llave limpieza; en la entrada, de donde la recoge el huésped (el
+    link que le manda el anfitrión); en el relevo, las dos cosas el mismo día. Con locker compartido (ver
+    Calendario._preparar), si el otro alojamiento no tiene huésped el día en que se deja la llave, van los dos links: en
+    la salida o el relevo, cuál probar primero; en la entrada siguiente, que se compruebe en cuál se dejó.
+    """
     if not e.get("locker"):
-        return None
-    coincide = ""
-    if e.get("locker_coincide"):
-        coincide = (f" ({e['locker_coincide']} también entra ese día)" if tipo == "entrada"
-                    else f" ({e['locker_coincide']} también entró el día de entrada)")
-    return "🔑 Locker: " + e["locker"] + coincide
+        return []
+    c = e.get("locker_compartido")
+    if not c:
+        return ["🔑 Locker: " + e["locker"]]
+    dejada = c.get("al_entrar")
+    probar = (f"{c['con']} no tiene huésped y su llave puede estar en uno de los dos. Prueba {c['nombre']} y, si está "
+              f"ocupado, {c['nombre_alternativo']}. Avisa al anfitrión de cuál has usado")
+    if tipo == "salida" and c.get("al_salir"):
+        texto = probar + "."
+    elif tipo == "relevo" and dejada:
+        texto = probar + ": es el que hay que mandar al huésped que entra."
+    elif tipo == "entrada" and dejada:
+        texto = (f"⚠️ el {fecha_corta_es(dejada)} limpieza deja la llave en {c['nombre']} o en {c['nombre_alternativo']} "
+                 f"({c['con']} no tiene huésped ese día). Comprueba en cuál antes de mandar el link.")
+    else:
+        return [f"🔑 Locker ({c['nombre']}): {e['locker']}"]
+    return [f"🔑 Locker: {texto}", f"   • {c['nombre']}: {e['locker']}",
+            f"   • {c['nombre_alternativo']}: {c['alternativo']}"]
 
 
 def descripcion_salida(e: dict, cfg: Config) -> str:
     """La petición de salir más tarde, si está pendiente, la hora de salida y el locker: lo demás está en la entrada."""
     if e["cancelada"]:
         return ""
-    return _unir([[aviso_horario(e, "salida")], [_linea_salida(e, cfg)], [linea_locker(e, "salida")]])
+    return _unir([[aviso_horario(e, "salida")], [_linea_salida(e, cfg)], lineas_locker(e, "salida")])
 
 
 def descripcion_entrada(e: dict, limpieza: dict | None, cfg: Config) -> str:
@@ -150,14 +167,14 @@ def descripcion_entrada(e: dict, limpieza: dict | None, cfg: Config) -> str:
         bloques += [[*_aviso_limpieza(limpieza, cfg), aviso_horario(e, "entrada"), _aviso_sin_analizar(e)],
                     _datos_entrada(e, cfg) + _limpieza_ok(limpieza, cfg),
                     _peticiones(e),
-                    [linea_locker(e, "entrada")]]
+                    lineas_locker(e, "entrada")]
     return _unir([*bloques, ["👤 " + _quien(e)], _nota_desde_mensaje(e)])
 
 
 def descripcion_relevo(sale: dict, e: dict, limpieza: dict | None, cfg: Config) -> str:
     """
     Avisos de los dos huéspedes, quién sale y a qué hora, la limpieza, quién entra con sus datos y peticiones, y el
-    locker del que entra (el del que sale ya está en su entrada). El relevo solo existe si ninguna de las dos reservas
+    locker: donde deja la llave limpieza y la recoge el que entra. El relevo solo existe si ninguna de las dos reservas
     está cancelada.
     """
     return _unir([[aviso_horario(sale, "salida"), aviso_horario(e, "entrada"), *_aviso_limpieza(limpieza, cfg),
@@ -166,7 +183,7 @@ def descripcion_relevo(sale: dict, e: dict, limpieza: dict | None, cfg: Config) 
                   _limpieza_ok(limpieza, cfg),
                   ["🟢 ENTRA: " + _quien(e), *_datos_entrada(e, cfg)],
                   _peticiones(e),
-                  [linea_locker(e, "entrada")],
+                  lineas_locker(e, "relevo"),
                   _nota_desde_mensaje(e)])
 
 

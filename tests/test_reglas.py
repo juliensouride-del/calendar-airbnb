@@ -402,7 +402,9 @@ def test_titulo_y_descripcion_del_relevo(cfg):
         "🔑 Locker: https://k/1")
 
     # Salida acordada a las 14:00: no deja limpieza, y solo el locker del que entra aunque no sea el mismo
-    sale.update(acuerdo_salida="14:00", locker_coincide="Buenavista", sin_analizar=True)
+    sale.update(acuerdo_salida="14:00", sin_analizar=True, locker_compartido={
+        "con": "Buenavista", "nombre": "Lavapies", "alternativo": "https://k/3", "nombre_alternativo": "Lavapies II",
+        "al_salir": True, "al_entrar": None})
     entra.update(locker="https://k/2", entrada_anticipada=None)
     limpieza = reglas.evaluar_limpieza(sale, entra, cfg)
     assert formato.titulo_relevo(sale, entra, limpieza, cfg) == (

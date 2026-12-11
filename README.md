@@ -56,7 +56,13 @@ La descripción de la entrada tiene todo lo demás, de lo más urgente a lo meno
 - **Avisos arriba** (solo si los hay): limpieza que no cabe, petición de entrar antes pendiente, mensajes que la IA no pudo analizar.
 - **Valores por defecto:** si el huésped no dice nada, llegada 15:00, salida 11:00, sin sofá cama ni cuna. Si pide llegar antes o salir más tarde, las horas siguen siendo las estándar. La petición va arriba en su evento: entrar antes en la entrada, salir más tarde en la salida.
 - **🧹 Limpieza:** si el huésped anterior del mismo piso sale ese día (o el anterior), la ventana para limpiar dentro del horario del equipo (08:00–15:00). Si no caben las 2 h, el título de la entrada lleva `[ALERTA LIMPIEZA / AJUSTE HORARIO]` y el evento sale en naranja.
-- **🔑 Locker:** en los dos eventos. La salida lleva el mismo locker que la entrada, para dejar las llaves. Tirso tiene el suyo. Torrecilla y Buenavista comparten uno. Si los dos tienen entrada el mismo día, Torrecilla usa el alternativo, y su línea lo dice: `🔑 Locker: https://… (Buenavista también entra ese día)` en la entrada y `(Buenavista también entró el día de entrada)` en la salida.
+- **🔑 Locker:** en los dos eventos. Limpieza deja la llave en el locker al terminar, el día de salida (el link de la salida), y el huésped siguiente la recoge con el link que le manda el anfitrión (el de su entrada). Tirso tiene el suyo. Torrecilla y Buenavista comparten uno con dos links, **Lavapies** y **Lavapies II**: normalmente sale solo `🔑 Locker (Lavapies): https://…`, pero si el día en que se deja la llave el otro piso no tiene huésped (su llave puede estar en el locker; cuentan también el día en que entra o sale alguien allí y los días después de que un huésped se vaya antes), la salida lleva los dos:
+  ```
+  🔑 Locker: Torrecilla no tiene huésped y su llave puede estar en uno de los dos. Prueba Lavapies y, si está ocupado, Lavapies II. Avisa al anfitrión de cuál has usado.
+     • Lavapies: https://access.keynest.com/…
+     • Lavapies II: https://access.keynest.com/…
+  ```
+  y la entrada siguiente de ese piso avisa al anfitrión antes de mandar el link: `🔑 Locker: ⚠️ el 11/12 limpieza deja la llave en Lavapies o en Lavapies II (Torrecilla no tiene huésped ese día). Comprueba en cuál antes de mandar el link.`, con los dos links debajo. Si cambian las reservas del otro piso, los eventos de los próximos 30 días se corrigen al final de la misma ejecución (los demás, al entrar en ese plazo o con `recalcular`).
 - **Cancelada:** los dos eventos empiezan por `❌ CANCELADA` y salen en gris. Un relevo nunca está cancelado, porque antes se separa.
 - **Creado desde un mensaje:** si llega un mensaje de una reserva cuya confirmación no se ha visto, se crean los eventos con lo que haya y una nota al final; la nota desaparece cuando llega la confirmación.
 
@@ -100,7 +106,7 @@ La descripción tiene los avisos de los dos huéspedes, quién sale, la limpieza
 🔑 Locker: https://access.keynest.com/…
 ```
 
-El relevo lleva un solo locker, el del huésped que entra. El del que sale está en su evento de entrada.
+El relevo lleva un solo locker: donde deja la llave limpieza y la recoge el huésped que entra. Si ese día el otro piso no tiene huésped, los dos links, como en la salida, y el que use limpieza es el que hay que mandar al que entra.
 
 ### Acordar otra hora con el huésped
 

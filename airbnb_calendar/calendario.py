@@ -208,6 +208,8 @@ class Calendario:
         self.tz = ZoneInfo(cfg.zona_horaria)
         self.stats = {"creados": 0, "actualizados": 0, "limpiezas_recalculadas": 0, "juntados": 0, "separados": 0}
         self._vivos: dict[str, dict] = {}       # ver _vivo
+        self._estancias_leidas: dict[str, list[dict]] = {}   # ver _estancias
+        self._guardando: dict | None = None     # la reserva que está guardando guardar_reserva
 
     # ------------------------------------------------------------------ lectura
 
@@ -318,9 +320,14 @@ class Calendario:
         if not estado["checkin"]:
             return eventos
         antes = leer_estado(eventos)
-        self._poner_al_dia(eventos, self._vista(estado), forzar=True)
-        self._actualizar_siguientes(estado, antes)
-        self._actualizar_lockers_compartidos(estado)
+        # Las fechas de esta reserva cuentan ya para el locker compartido. Lo que cambie en las del otro alojamiento
+        # lo pone al día el recálculo del final de cada ejecución
+        self._estancias_leidas, self._guardando = {}, estado
+        try:
+            self._poner_al_dia(eventos, self._vista(estado), forzar=True)
+            self._actualizar_siguientes(estado, antes)
+        finally:
+            self._estancias_leidas, self._guardando = {}, None
         return eventos
 
     def _vista(self, estado: dict) -> Vista:
@@ -332,12 +339,12 @@ class Calendario:
             log.info("Evento duplicado de la reserva eliminado: %s", sobrante.get("summary"))
         eventos["sobrantes"] = []
 
-    def _escribir(self, eventos: dict, parte: str, v: Vista, reservas: list[dict] | None = None,
+    def _escribir(self, eventos: dict, parte: str, v: Vista,
                   contador: str = "actualizados", notas: Notas | None = None) -> None:
         """Crea el evento de esa parte de la reserva o lo reescribe (sin tocar lo cambiado a mano)."""
         hueco = PARTES[parte].hueco
         ev = eventos[hueco]
-        cuerpo = self._cuerpo(ev, parte, v, reservas, notas)
+        cuerpo = self._cuerpo(ev, parte, v, notas)
         if ev is None:
             eventos[hueco] = self._vivo(self._pedir("POST", self.url, json=cuerpo))
             self.stats["creados"] += 1
@@ -347,8 +354,7 @@ class Calendario:
             self.stats[contador] += 1
             log.info("Evento actualizado: %s", eventos[hueco].get("summary") or ev.get("summary"))
 
-    def _cuerpo(self, ev: dict | None, parte: str, v: Vista, reservas: list[dict] | None = None,
-                notas: Notas | None = None) -> dict:
+    def _cuerpo(self, ev: dict | None, parte: str, v: Vista, notas: Notas | None = None) -> dict:
         """
         Lo que hay que escribir en el evento de esa parte (para PATCH o POST). Lo que el anfitrión haya cambiado a
         mano desde la última escritura del script (color, ubicación, el título automático o la parte automática de la
@@ -358,9 +364,7 @@ class Calendario:
         """
         p = PARTES[parte]
         limpieza = v.limpieza if p.con_limpieza else None
-        # El locker del que sale en el relevo es el de su estado guardado: depende de quién entró el día que entró él,
-        # que puede quedar fuera de `reservas`, y lo pone al día _actualizar_lockers_compartidos
-        self._preparar(v.e, reservas)
+        self._preparar(v.e)
         previo = _escrito(ev)
         actual, manual = self._leer_evento(ev)
         if actual.get("location") and "location" not in previo:
@@ -440,26 +444,60 @@ class Calendario:
                   "inicio": _local_evento(ev.get("start"), self.tz), "fin": _local_evento(ev.get("end"), self.tz)}
         return actual, manual
 
-    def _preparar(self, estado: dict, reservas: list[dict] | None = None) -> None:
-        """Datos que dependen de config.toml y de otras reservas: nombre corto y locker."""
+    def _preparar(self, estado: dict) -> None:
+        """
+        Datos que dependen de config.toml y de otras reservas: nombre corto y locker. Limpieza deja la llave en el
+        locker al terminar, el día de salida, y el huésped siguiente la recoge el día de entrada con el link que le manda
+        el anfitrión. Si el locker es compartido (Torrecilla y Buenavista: links Lavapies y Lavapies II) y el otro
+        alojamiento no tiene huésped el día en que se deja la llave, la suya puede ocupar uno de los dos: ese día la
+        salida (o el relevo) lleva los dos links, y la entrada siguiente avisa de comprobar en cuál se dejó.
+        """
         alojamiento = self.cfg.alojamiento_por_nombre(estado["alojamiento"])
         if not alojamiento:
             return
         # El nombre corto siempre sale de config.toml (si se cambia allí, se corrigen todos los eventos)
         estado["alias"] = alojamiento.alias or alojamiento.nombre
-        estado["locker"], estado["locker_coincide"] = alojamiento.locker or None, None
-        otro = self.cfg.alojamiento_por_nombre(alojamiento.locker_coincide_con)
-        if otro and alojamiento.locker_si_coincide and estado["checkin"]:
-            if reservas is None:
-                reservas = [e for _, e in self._reservas(otro.nombre, "checkin", date.fromisoformat(estado["checkin"]))]
-            if any(_hash(o["alojamiento"]) == _hash(otro.nombre) and o.get("checkin") == estado["checkin"]
-                   and not o.get("cancelada") for o in reservas):
-                estado["locker"], estado["locker_coincide"] = alojamiento.locker_si_coincide, otro.alias
+        estado.pop("locker_coincide", None)          # de la regla anterior (locker alternativo si entraban el mismo día)
+        estado["locker"], estado["locker_compartido"] = alojamiento.locker or None, None
+        otro = self.cfg.alojamiento_por_nombre(alojamiento.locker_compartido_con)
+        if not (otro and otro is not alojamiento and alojamiento.locker and alojamiento.locker_alternativo
+                and estado["checkin"] and not estado["cancelada"]):
+            return
+        suyas = self._estancias(otro)
+        # La llave que recoge este huésped la dejó limpieza tras la salida anterior en el alojamiento
+        anterior = max((e for e in self._estancias(alojamiento)
+                        if e["checkout"] <= estado["checkin"] and not reglas.misma_reserva(e, estado)),
+                       key=lambda e: e["checkout"], default=None)
+        al_salir = _dia_sin_huesped(suyas, estado) if estado["checkout"] else None
+        estado["locker_compartido"] = {
+            "con": otro.alias or otro.nombre,
+            "nombre": alojamiento.locker_nombre or "normal", "alternativo": alojamiento.locker_alternativo,
+            "nombre_alternativo": alojamiento.locker_alternativo_nombre or "alternativo",
+            "al_salir": bool(al_salir),
+            "al_entrar": _dia_sin_huesped(suyas, anterior) if anterior else None,
+        }
 
-    def _desactualizado(self, ev: dict, parte: str, v: Vista, reservas: list[dict] | None = None,
-                        notas: Notas | None = None) -> bool:
+    def _estancias(self, alojamiento: Alojamiento) -> list[dict]:
+        """
+        Los estados de las reservas no canceladas del alojamiento, con fechas: se leen del calendario una vez (hasta que
+        guardar_reserva o recalcular_limpiezas empiezan de nuevo), y la que se está guardando va con sus datos nuevos.
+        """
+        clave = _hash(alojamiento.nombre)
+        if clave not in self._estancias_leidas:
+            # Los eventos se marcan con el nombre que trae el correo: puede ser uno de los antiguos del anuncio
+            evs = [ev for n in dict.fromkeys(_hash(x) for x in [alojamiento.nombre, *alojamiento.otros_nombres])
+                   for ev in self._listar({P_TIPO: "reserva", P_ALOJAMIENTO: n})]
+            grupos = self._agrupar(evs, [ev for ev in evs if _parte(ev) == "relevo"])
+            self._estancias_leidas[clave] = [e for e in map(leer_estado, grupos) if e]
+        estancias = self._estancias_leidas[clave]
+        g = self._guardando
+        if g and self.cfg.alojamiento_por_nombre(g["alojamiento"]) is alojamiento:
+            estancias = [e for e in estancias if not reglas.misma_reserva(e, g)] + [g]
+        return [e for e in estancias if e["checkin"] and e["checkout"] and not e["cancelada"]]
+
+    def _desactualizado(self, ev: dict, parte: str, v: Vista, notas: Notas | None = None) -> bool:
         """¿Hay algo que escribir en el evento de esa parte (sin contar lo cambiado a mano)?"""
-        cuerpo = self._cuerpo(ev, parte, _copia(v), reservas, notas)
+        cuerpo = self._cuerpo(ev, parte, _copia(v), notas)
         p_nuevas, p_ev = cuerpo["extendedProperties"]["private"], _props(ev)
         # La copia del que sale cuenta: si no, lo que el relevo no muestra (personas, peticiones...) se queda antiguo
         if any(p_ev.get(k) != val for k, val in p_nuevas.items() if not k.startswith(P_ESTADO)):
@@ -473,7 +511,7 @@ class Calendario:
                 return True
         return False
 
-    def _poner_al_dia(self, eventos: dict, v: Vista, reservas: list[dict] | None = None, simulacion: bool = False,
+    def _poner_al_dia(self, eventos: dict, v: Vista, simulacion: bool = False,
                       forzar: bool = False, notas: dict[str, Notas] | None = None) -> None:
         """
         Reescribe las partes de la reserva que estén desactualizadas (todas, con `forzar`: ha llegado un correo y el
@@ -486,15 +524,15 @@ class Calendario:
         for parte in _partes_de(v, eventos):
             hueco = PARTES[parte].hueco
             ev, n = eventos[hueco], cambios.get(hueco)
-            if not forzar and ev is not None and not self._desactualizado(ev, parte, v, reservas, n):
+            if not forzar and ev is not None and not self._desactualizado(ev, parte, v, n):
                 continue
             if simulacion:
-                cuerpo = self._cuerpo(ev, parte, _copia(v), reservas, n)
+                cuerpo = self._cuerpo(ev, parte, _copia(v), n)
                 log.info("Se %s: %s", "crearía" if ev is None else "actualizaría",
                          cuerpo.get("summary") or ev.get("summary"))
                 self.stats["creados" if ev is None else "limpiezas_recalculadas"] += 1
             else:
-                self._escribir(eventos, parte, v, reservas, "actualizados" if forzar else "limpiezas_recalculadas", n)
+                self._escribir(eventos, parte, v, "actualizados" if forzar else "limpiezas_recalculadas", n)
         if absorbida and not simulacion:
             self.borrar_evento(absorbida)
             log.info("Salida eliminada (va en el relevo): %s", absorbida.get("summary"))
@@ -617,20 +655,6 @@ class Calendario:
                     continue
                 self._poner_al_dia(eventos, self._vista(sig))
 
-    def _actualizar_lockers_compartidos(self, estado: dict) -> None:
-        """Si otro alojamiento comparte locker con este (p. ej. Torrecilla con Buenavista), su locker
-        depende de que este tenga entrada el mismo día: se ponen al día sus reservas de ese día y el relevo
-        en el que salen, que también lo muestra."""
-        if not estado["alojamiento"] or not estado["checkin"]:
-            return
-        este = self.cfg.alojamiento_por_nombre(estado["alojamiento"])
-        for a in self.cfg.alojamientos:
-            if not este or self.cfg.alojamiento_por_nombre(a.locker_coincide_con) is not este:
-                continue
-            for eventos, otra in self._reservas(a.nombre, "checkin", date.fromisoformat(estado["checkin"])):
-                self._poner_al_dia(eventos, self._vista(otra))
-                self._actualizar_siguientes(otra)
-
     # ------------------------------------------------------- tareas periódicas
 
     def recalcular_limpiezas(self, hoy: date, dias: int | None = 30, simulacion: bool = False) -> list[dict]:
@@ -645,6 +669,7 @@ class Calendario:
         if dias is not None:
             rango["timeMax"] = f"{hoy + timedelta(days=dias)}T00:00:00Z"
         reservas = []
+        self._estancias_leidas = {}         # el locker compartido, con lo que haya ahora en el calendario
         evs = self._listar({P_TIPO: "reserva"}, **rango)
         for eventos in self._agrupar(evs, [ev for ev in evs if _parte(ev) == "relevo"]):
             e = leer_estado(eventos)
@@ -658,7 +683,6 @@ class Calendario:
         # Por orden de entrada: al juntar o separar un relevo, la reserva que entra escribe en los eventos de la que
         # sale, que así ya se ha revisado y no los vuelve a escribir con lo que leyó antes
         reservas.sort(key=lambda r: r[1]["checkin"])
-        todas = [e for _, e in reservas]
         alertas, dia = [], hoy.isoformat()
         self.stats["reservas_revisadas"] = 0
         for eventos, e in reservas:
@@ -666,15 +690,15 @@ class Calendario:
                 continue
             self.stats["reservas_revisadas"] += 1
             if e["checkin"] >= dia:
-                vecinas = todas
                 anterior = _anterior_en([r for r in reservas if _hash(r[1]["alojamiento"]) == _hash(e["alojamiento"])], e, self.cfg)
             else:
-                # Estancia en curso: el huésped anterior y las vecinas pueden quedar fuera del rango consultado
-                vecinas, anterior = None, self._reserva_anterior(e)
+                # Estancia en curso: el huésped anterior puede quedar fuera del rango consultado
+                anterior = self._reserva_anterior(e)
             v = Vista.de(e, anterior, self.cfg)
-            self._poner_al_dia(eventos, v, vecinas, simulacion)
+            self._poner_al_dia(eventos, v, simulacion)
             if v.limpieza and not v.limpieza["ok"] and e["checkin"] >= dia:
                 alertas.append(e)
+        self._estancias_leidas = {}         # lo que se lea después (otra pasada) vuelve al calendario
         return alertas
 
     def _propiedades(self, v: Vista, parte: str, limpieza: dict | None, anterior: dict | None) -> dict:
@@ -826,6 +850,19 @@ def _anterior_en(candidatas: list[tuple[dict, dict]], estado: dict, cfg: Config)
         if otras:
             return max(otras, key=lambda r: reglas.hora_salida(r[1], cfg))
     return None
+
+
+def _sin_huesped(estancias: list[dict], dia: str) -> bool:
+    """¿No hay ningún huésped alojado ese día? El día de entrada o de salida, la llave está en el locker esa mañana. Un
+    huésped que se va antes (reglas.sale_antes) ya no está desde ese día: su llave puede estar en el locker."""
+    return not any(e["checkin"] < dia < (reglas.sale_antes(e) or e["checkout"]) for e in estancias)
+
+
+def _dia_sin_huesped(estancias: list[dict], sale: dict) -> str | None:
+    """El día en que limpieza deja la llave tras la reserva `sale` (el de salida o, si se va antes, ese) en que el otro
+    alojamiento no tiene huésped, o None si lo tiene los dos días."""
+    return next((d for d in dict.fromkeys(filter(None, (sale["checkout"], reglas.sale_antes(sale))))
+                 if _sin_huesped(estancias, d)), None)
 
 
 def _copia(v: Vista) -> Vista:

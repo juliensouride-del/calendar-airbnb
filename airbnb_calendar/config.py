@@ -18,8 +18,12 @@ class Alojamiento:
     direccion: str = ""                 # ubicación de los eventos (Calendar muestra el mapa)
     capacidad_sin_sofa: int | None = None   # personas que caben sin abrir el sofá cama
     locker: str = ""                    # enlace del locker de llaves
-    locker_coincide_con: str = ""       # alias de otro alojamiento que comparte el locker...
-    locker_si_coincide: str = ""        # ...y locker que se usa si los dos tienen entrada el mismo día
+    # Locker compartido con otro alojamiento (alias), con dos links: el normal (`locker`) y el alternativo. Si el otro
+    # no tiene huésped el día en que se deja la llave, la suya puede ocupar uno y salen los dos
+    locker_compartido_con: str = ""
+    locker_nombre: str = ""             # cómo se llama en KeyNest el link normal...
+    locker_alternativo: str = ""        # ...el link alternativo...
+    locker_alternativo_nombre: str = ""  # ...y cómo se llama
 
 
 @dataclass

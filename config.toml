@@ -92,8 +92,10 @@ timeout_s = 30
 #   capacidad_sin_sofa: (opcional) personas que caben SIN abrir el sofá cama; si la
 #                       reserva lo supera se marca "sofá cama" como probable
 #   locker:             (opcional) enlace del locker de llaves (se añade a la descripción)
-#   locker_coincide_con / locker_si_coincide: (opcional) si entra el mismo día un huésped del
-#                       alojamiento con ese alias, se usa este otro locker
+#   locker_compartido_con / locker_nombre / locker_alternativo / locker_alternativo_nombre:
+#                       (opcional) locker compartido con el alojamiento de ese alias, con dos links (el
+#                       normal y el alternativo). Si el otro no tiene huésped el día en que limpieza deja
+#                       la llave, salen los dos, y la entrada siguiente avisa de comprobar en cuál se dejó
 # ----------------------------------------------------------------------------
 
 [[alojamientos]]
@@ -111,9 +113,11 @@ id_anuncio = "1065868788427158053"
 direccion = "Calle de la Torrecilla del Leal 22, Madrid"
 capacidad_sin_sofa = 3
 locker = "https://access.keynest.com/02AB83A59B49935C9BB1F5F643C249ED"
-# Comparte locker con Buenavista: si entran los dos el mismo día, Torrecilla usa este
-locker_coincide_con = "Buenavista"
-locker_si_coincide = "https://access.keynest.com/0E9F85E265F4B28141E911ADF8D12AB0"
+locker_nombre = "Lavapies"
+# Comparte locker con Buenavista: los días en que Buenavista no tiene huésped salen los dos links
+locker_compartido_con = "Buenavista"
+locker_alternativo = "https://access.keynest.com/0E9F85E265F4B28141E911ADF8D12AB0"
+locker_alternativo_nombre = "Lavapies II"
 
 [[alojamientos]]
 nombre = "Anton Martin Agradable, Anton Martin - Apartament."
@@ -123,3 +127,8 @@ otros_nombres = ["Apartamentos de Julian, Anton Martin - Apartament."]
 direccion = "Calle de Buenavista 14, Madrid"
 capacidad_sin_sofa = 2
 locker = "https://access.keynest.com/02AB83A59B49935C9BB1F5F643C249ED"
+locker_nombre = "Lavapies"
+# Comparte locker con Torrecilla: los días en que Torrecilla no tiene huésped salen los dos links
+locker_compartido_con = "Torrecilla"
+locker_alternativo = "https://access.keynest.com/0E9F85E265F4B28141E911ADF8D12AB0"
+locker_alternativo_nombre = "Lavapies II"
