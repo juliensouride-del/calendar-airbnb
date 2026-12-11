@@ -778,31 +778,82 @@ def test_L7_nota_anadida_en_la_web_html_no_bloquea_las_actualizaciones(tmp_path)
     assert "• Trona" in d
 
 
-def test_L6_lockers_y_locker_alternativo_si_entran_el_mismo_dia(tmp_path):
+def _lockers_compartidos(s):
+    """Lavapiés y Antón Martín comparten locker, con los links Lavapies (normal) y Lavapies II (alternativo)."""
+    lav, anton = s.cfg.alojamientos[1], s.cfg.alojamientos[2]
+    for a, otro in ((lav, "Antón Martín"), (anton, "Lavapiés")):
+        a.locker, a.locker_nombre, a.locker_compartido_con = "https://k/compartido", "Lavapies", otro
+        a.locker_alternativo, a.locker_alternativo_nombre = "https://k/alternativo", "Lavapies II"
+    return lav, anton
+
+
+DOS_LINKS = "\n   • Lavapies: https://k/compartido\n   • Lavapies II: https://k/alternativo"
+
+
+def test_L6_locker_compartido_dos_links_si_el_otro_piso_no_tiene_huesped(tmp_path):
+    """Caso real (11/12): la llave de Torrecilla lleva días en el locker porque no ha entrado nadie, y limpieza tiene
+    que dejar la de Buenavista: el link normal puede estar ocupado."""
     from datetime import date
     s = Entorno(tmp_path)
-    lav, anton = s.cfg.alojamientos[1], s.cfg.alojamientos[2]
-    lav.locker, lav.locker_coincide_con, lav.locker_si_coincide = "https://k/compartido", "Antón Martín", "https://k/alternativo"
-    anton.locker = "https://k/compartido"
+    _, anton = _lockers_compartidos(s)
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
-    _guardar(cal, _reserva("LAV1", "2026-11-05", "2026-11-08"))
-    assert "🔑 Locker: https://k/compartido" in s.cal.ev("LAV1")["description"]
+    _guardar(cal, _reserva("LAV1", "2026-12-01", "2026-12-05"))
+    _guardar(cal, _reserva("LAV2", "2026-12-15", "2026-12-18"))
+    _guardar(cal, _reserva("ANT1", "2026-12-03", "2026-12-11", alojamiento=anton.nombre))
+    _guardar(cal, _reserva("ANT2", "2026-12-13", "2026-12-16", alojamiento=anton.nombre))
+    cal.recalcular_limpiezas(date(2026, 12, 1), dias=None)
 
-    # Entra alguien en Antón Martín el mismo día → Torrecilla (Lavapiés) pasa al locker alternativo
-    _guardar(cal, _reserva("ANT1", "2026-11-05", "2026-11-07", alojamiento=anton.nombre))
-    assert "🔑 Locker: https://k/alternativo (Antón Martín también entra ese día)" in s.cal.ev("LAV1")["description"]
-    assert "🔑 Locker: https://k/compartido\n" in s.cal.ev("ANT1")["description"]
-    assert s.cal.ev("LAV1", "salida")["description"].endswith(
-        "🔑 Locker: https://k/alternativo (Antón Martín también entró el día de entrada)"), "la salida lleva el locker de la entrada"
+    # El 11 Lavapiés no tiene huésped: la salida de Antón Martín lleva los dos links
+    assert s.cal.ev("ANT1", "salida")["description"].endswith(
+        "🔑 Locker: Lavapiés no tiene huésped y su llave puede estar en uno de los dos. Prueba Lavapies y, si está "
+        "ocupado, Lavapies II. Avisa al anfitrión de cuál has usado." + DOS_LINKS)
+    # ...y la entrada siguiente de Antón Martín avisa de comprobar en cuál se dejó antes de mandar el link
+    assert ("🔑 Locker: ⚠️ el 11/12 limpieza deja la llave en Lavapies o en Lavapies II (Lavapiés no tiene huésped ese día). "
+            "Comprueba en cuál antes de mandar el link." + DOS_LINKS) in s.cal.ev("ANT2")["description"]
+    # El 5 Antón Martín tenía huésped: un solo link, al salir y en la entrada siguiente
+    assert s.cal.ev("LAV1", "salida")["description"].endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
+    assert "🔑 Locker (Lavapies): https://k/compartido\n" in s.cal.ev("LAV2")["description"]
+    for codigo in ("LAV1", "ANT1"):
+        assert "🔑 Locker (Lavapies): https://k/compartido\n" in s.cal.ev(codigo)["description"], "sin salida anterior conocida"
+    assert _sin_escrituras(s, cal, date(2026, 12, 1)), "guardar y recalcular dicen lo mismo"
 
-    # Si se cancela la de Antón Martín, vuelve al compartido (también en el recálculo diario)
-    _guardar(cal, _reserva("ANT1", "2026-11-05", "2026-11-07", alojamiento=anton.nombre, cancelada=True))
-    assert "🔑 Locker: https://k/compartido" in s.cal.ev("LAV1")["description"]
-    cal.recalcular_limpiezas(date(2026, 10, 13), dias=None)
-    assert "🔑 Locker: https://k/compartido" in s.cal.ev("LAV1")["description"]
-    assert "🔑 Locker: https://k/compartido" in s.cal.ev("LAV1", "salida")["description"]
-    assert "Locker" not in s.cal.ev("ANT1")["description"], "las canceladas no llevan locker"
-    assert "Locker" not in s.cal.ev("ANT1", "salida")["description"], "las canceladas no llevan locker"
+    # Entra alguien en Lavapiés del 9 al 13: el 11 ya hay huésped, pero el 13 Antón Martín sigue sin él hasta la tarde
+    _guardar(cal, _reserva("LAV3", "2026-12-09", "2026-12-13"))
+    cal.recalcular_limpiezas(date(2026, 12, 1), dias=None)
+    assert s.cal.ev("ANT1", "salida")["description"].endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
+    assert "🔑 Locker (Lavapies): https://k/compartido\n" in s.cal.ev("ANT2")["description"]
+    assert s.cal.ev("LAV3", "salida")["description"].endswith(
+        "🔑 Locker: Antón Martín no tiene huésped y su llave puede estar en uno de los dos. Prueba Lavapies y, si está "
+        "ocupado, Lavapies II. Avisa al anfitrión de cuál has usado." + DOS_LINKS)
+    assert "⚠️ el 13/12 limpieza deja la llave" in s.cal.ev("LAV2")["description"]
+
+    # Las canceladas no cuentan como huésped ni llevan locker
+    _guardar(cal, _reserva("LAV3", "2026-12-09", "2026-12-13", cancelada=True))
+    cal.recalcular_limpiezas(date(2026, 12, 1), dias=None)
+    assert "Lavapiés no tiene huésped" in s.cal.ev("ANT1", "salida")["description"]
+    assert "Locker" not in s.cal.ev("LAV3")["description"] and "Locker" not in s.cal.ev("LAV3", "salida")["description"]
+    # Si el huésped de Antón Martín se va antes (el 22, la reserva acaba el 25), desde ese día su llave puede estar en el
+    # locker
+    _guardar(cal, _reserva("ANT3", "2026-12-18", "2026-12-25", alojamiento=anton.nombre, dia_salida="2026-12-22"))
+    _guardar(cal, _reserva("LAV4", "2026-12-19", "2026-12-21"))
+    _guardar(cal, _reserva("LAV5", "2026-12-21", "2026-12-23"))
+    assert "Prueba Lavapies" not in s.cal.ev("LAV5", "relevo")["description"], "el 21 aún está"
+    assert "Antón Martín no tiene huésped" in s.cal.ev("LAV5", "salida")["description"], "el 23 ya se ha ido"
+    # Tirso (Corazón de Madrid) tiene el suyo: nunca dos links
+    s.cfg.alojamientos[0].locker = "https://k/tirso"
+    _guardar(cal, _reserva("TIR1", "2026-12-02", "2026-12-11", alojamiento=s.cfg.alojamientos[0].nombre))
+    assert s.cal.ev("TIR1", "salida")["description"].endswith("\n\n🔑 Locker: https://k/tirso")
+
+
+def test_L6b_locker_compartido_cuenta_las_reservas_con_el_nombre_antiguo_del_anuncio(tmp_path):
+    s = Entorno(tmp_path)
+    _, anton = _lockers_compartidos(s)
+    cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
+    _guardar(cal, _reserva("ANT1", "2026-12-03", "2026-12-12", alojamiento=anton.otros_nombres[0]))
+    _guardar(cal, _reserva("LAV1", "2026-12-01", "2026-12-05"))
+    assert s.cal.ev("LAV1", "salida")["description"].endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
+    _guardar(cal, _reserva("LAV2", "2026-12-08", "2026-12-11"))
+    assert "Prueba Lavapies" not in s.cal.ev("LAV2", "salida")["description"]
 
 
 def test_L7_la_salida_solo_dice_a_que_hora_sale_y_nunca_despues_de_las_11_sin_acuerdo(tmp_path):
@@ -1890,25 +1941,23 @@ def test_R8_el_que_sale_entro_hace_mucho_y_su_entrada_queda_fuera_del_rango(tmp_
     assert len(s.cal.eventos) == 3
 
 
-def test_R9_el_relevo_lleva_un_solo_locker_el_del_que_entra(tmp_path):
+def test_R9_el_relevo_lleva_un_solo_locker_donde_deja_la_llave_limpieza_y_la_recoge_el_que_entra(tmp_path):
     s = Entorno(tmp_path)
-    lav, anton = s.cfg.alojamientos[1], s.cfg.alojamientos[2]
-    lav.locker, lav.locker_coincide_con, lav.locker_si_coincide = "https://k/compartido", "Antón Martín", "https://k/alternativo"
-    anton.locker = "https://k/compartido"
+    _, anton = _lockers_compartidos(s)
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
+    _guardar(cal, _reserva("ANT1", "2026-11-01", "2026-11-07", alojamiento=anton.nombre))
     _guardar(cal, _reserva("LAV1", "2026-10-28", "2026-11-05"))
     _guardar(cal, _reserva("LAV2", "2026-11-05", "2026-11-08"))
-    assert s.cal.ev("LAV2", "relevo")["description"].endswith("\n\n🔑 Locker: https://k/compartido")
+    relevo = s.cal.ev("LAV2", "relevo")["description"]
+    assert relevo.endswith("\n\n🔑 Locker (Lavapies): https://k/compartido") and relevo.count("🔑") == 1
 
-    # Entra alguien en Antón Martín el día que entró LAV1: LAV1 usó el alternativo, que sigue en su entrada
-    _guardar(cal, _reserva("ANT1", "2026-10-28", "2026-10-30", alojamiento=anton.nombre))
+    # Si el día del relevo Antón Martín no tiene huésped, los dos links, una sola vez
+    _guardar(cal, _reserva("ANT1", "2026-11-01", "2026-11-04", alojamiento=anton.nombre))
+    _guardar(cal, _reserva("LAV2", "2026-11-05", "2026-11-08"))
     relevo = s.cal.ev("LAV2", "relevo")["description"]
-    assert relevo.endswith("\n\n🔑 Locker: https://k/compartido") and relevo.count("🔑") == 1
-    assert "🔑 Locker: https://k/alternativo (Antón Martín también entra ese día)" in s.cal.ev("LAV1")["description"]
-    # Y si es el que entra quien coincide con Antón Martín, el relevo lleva el alternativo
-    _guardar(cal, _reserva("ANT2", "2026-11-05", "2026-11-07", alojamiento=anton.nombre))
-    relevo = s.cal.ev("LAV2", "relevo")["description"]
-    assert relevo.endswith("\n\n🔑 Locker: https://k/alternativo (Antón Martín también entra ese día)")
+    assert relevo.endswith(
+        "🔑 Locker: Antón Martín no tiene huésped y su llave puede estar en uno de los dos. Prueba Lavapies y, si está "
+        "ocupado, Lavapies II. Avisa al anfitrión de cuál has usado: es el que hay que mandar al huésped que entra." + DOS_LINKS)
     assert relevo.count("🔑") == 1
 
 
@@ -2005,14 +2054,12 @@ def test_R11_un_correo_del_primero_de_una_cadena_no_crea_una_salida_junto_al_rel
 def test_R12_el_locker_del_relevo_es_el_mismo_por_correo_y_al_recalcular(tmp_path):
     from datetime import date
     s = Entorno(tmp_path)
-    lav, anton = s.cfg.alojamientos[1], s.cfg.alojamientos[2]
-    lav.locker, lav.locker_coincide_con, lav.locker_si_coincide = "https://k/compartido", "Antón Martín", "https://k/alternativo"
-    anton.locker = "https://k/compartido"
+    _, anton = _lockers_compartidos(s)
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
     _guardar(cal, _reserva("ANT1", "2026-10-01", "2026-10-03", alojamiento=anton.nombre))
     _guardar(cal, _reserva("LAV1", "2026-10-01", "2026-10-20"))     # entró antes del rango de recalcular
     _guardar(cal, _reserva("LAV2", "2026-10-20", "2026-10-25"))
-    final = "\n\n🔑 Locker: https://k/compartido"
+    final = "es el que hay que mandar al huésped que entra." + DOS_LINKS
     assert s.cal.ev("LAV2", "relevo")["description"].endswith(final)
     assert _sin_escrituras(s, cal, date(2026, 10, 13))
     assert s.cal.ev("LAV2", "relevo")["description"].endswith(final)
