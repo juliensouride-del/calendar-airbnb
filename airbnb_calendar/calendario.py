@@ -41,6 +41,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from html import escape as html_escape
 from html import unescape
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -67,6 +68,10 @@ P_ESTADO = "airbnb_estado_"           # JSON del estado en trozos: airbnb_estado
 P_SALIENTE = "airbnb_saliente_"       # en el relevo, el de la reserva que sale (igual, en trozos)
 P_ESCRITO = "airbnb_escrito"          # huella de lo último que escribió el script (detecta cambios a mano)
 P_MANO = "airbnb_titulo_mano"         # lo que añadió el anfitrión al título (Mano en JSON; sin nada, no está)
+# Formato de la descripción: 'html' (_html, con los links en <a href>). Los eventos sin él (texto plano) se reescriben
+# una vez al revisarlos (recalcular, al final de cada ejecución, los de los próximos 30 días)
+P_FORMATO = "airbnb_formato"
+FORMATO = "html"
 HORAS = ("inicio", "fin")              # campos de la hora del evento en airbnb_escrito
 # La descripción tiene dos partes: lo que escribe el anfitrión (encima) y lo automático (debajo)
 SEPARADOR = "—— Airbnb · automático (escribe tus notas encima de esta línea) ——"
@@ -386,7 +391,8 @@ class Calendario:
         alojamiento = self.cfg.alojamiento_por_nombre(v.e["alojamiento"])
         nuevo = {"summary": (mano or Mano()).poner(auto), "colorId": self.cfg.colores[color],
                  "location": alojamiento.direccion if alojamiento and alojamiento.direccion else None,
-                 "inicio": _local(inicio), "fin": _local(fin), "auto": p.descripcion(v, self.cfg)}
+                 # Sin \xa0, que al leer el HTML de la descripción (_texto_plano) vuelve como espacio y cambiaría la huella
+                 "inicio": _local(inicio), "fin": _local(fin), "auto": p.descripcion(v, self.cfg).replace("\xa0", " ")}
         # Movido a mano: se queda mientras sea la misma parte y su hora calculada sea la que se escribió. Inicio y fin van
         # juntos, para que el fin nunca quede antes del inicio
         movido = (_parte(ev) == parte and any(k in previo and _h(actual.get(k)) != previo[k] for k in HORAS)
@@ -506,6 +512,11 @@ class Calendario:
         for k, val in cuerpo.items():
             if k in ("start", "end"):
                 if actual["inicio" if k == "start" else "fin"] != _local(datetime.fromisoformat(val["dateTime"])):
+                    return True
+            elif k == "description":
+                # Se compara el texto: Google puede guardar el HTML con otra forma (<br/>, atributos...) y no por eso
+                # hay que reescribirlo en cada ejecución. Los de texto plano pasan a HTML una vez, por P_FORMATO
+                if _texto_plano(ev.get(k) or "") != _texto_plano(val):
                     return True
             elif k != "extendedProperties" and (ev.get(k) or "") != val:
                 return True
@@ -711,6 +722,7 @@ class Calendario:
             P_CHECKIN: estado["checkin"] or "",
             P_CHECKOUT: estado["checkout"] or "",
             P_LIMPIEZA: _huella(limpieza),
+            P_FORMATO: FORMATO,
             **_trozos(P_ESTADO, estado, anterior),
             # Solo lo escribe la reserva que entra, cada vez que escribe el relevo; en otra parte, se borra
             **_trozos(P_SALIENTE, v.sale if parte == "relevo" else None, anterior),
@@ -871,10 +883,33 @@ def _copia(v: Vista) -> Vista:
 
 
 def _descripcion(manual: str, auto: str | None) -> str:
-    """Lo del anfitrión encima del separador y lo automático debajo (sin `auto`, la descripción es toda suya)."""
+    """
+    Lo del anfitrión encima del separador y lo automático debajo (sin `auto`, la descripción es toda suya), en HTML
+    (_html): lo que se lee de vuelta con _texto_plano es exactamente este texto.
+    """
     if auto is None:
-        return manual
-    return (manual + "\n\n" if manual else "") + SEPARADOR + "\n" + auto
+        return _html(manual)
+    return _html((manual + "\n\n" if manual else "") + SEPARADOR + "\n" + auto)
+
+
+# Una URL: hasta un espacio, una comilla o una etiqueta; sin la puntuación con la que acabe una frase
+URL = re.compile(r"https?://[^\s<>\"]*[^\s<>\".,;:!?)\]]")
+
+
+def _html(texto: str) -> str:
+    """
+    La descripción en HTML, con cada URL en un enlace (<a href>). Así las apps de Calendar no tienen que adivinar dónde
+    acaba un link: en la de iPhone, el del locker salía cortado a mitad (15/12/2026) aunque el texto estaba entero.
+    Líneas con <br> (sin \\n, que _texto_plano dejaría como otro salto) y la sangría con &nbsp; para que se vea.
+    _texto_plano(_html(t)) == t para cualquier texto sin \\xa0 (lo pasa a espacio) ni \\r.
+    """
+    lineas = []
+    for linea in texto.split("\n"):
+        linea = html_escape(linea, quote=False)
+        linea = URL.sub(lambda m: f'<a href="{m.group(0)}">{m.group(0)}</a>', linea)
+        sangria = len(linea) - len(linea.lstrip(" "))
+        lineas.append("&nbsp;" * sangria + linea[sangria:])
+    return "<br>".join(lineas)
 
 
 def _sin_etiquetas(texto: str, tipo: str) -> str:

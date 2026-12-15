@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import requests
 
-from airbnb_calendar.calendario import Calendario, leer_estado
+from airbnb_calendar.calendario import Calendario, _texto_plano, leer_estado
 from airbnb_calendar.gemini import AnalizadorMensajes
 from airbnb_calendar.registro import Registro
 from airbnb_calendar.sincronizador import Sincronizador
@@ -98,6 +98,11 @@ class CalendarFalso:
                     and (p.get("airbnb_parte") or "entrada") == parte):
                 return e
         return None
+
+
+def desc(ev):
+    """La descripción como la lee el script: Calendar la guarda en HTML (calendario._html)."""
+    return _texto_plano(ev["description"])
 
 
 def _instante(campo):
@@ -248,7 +253,7 @@ def test_A_confirmacion_mensaje_reejecucion_idempotente_cancelacion(tmp_path):
     entrada = s.cal.ev("HMTEST0002")
     assert entrada["summary"] == "🟢 ENTRADA Corazón de Madrid · 2 pers · llega 18:00 · 🛋️ sofá cama"
     assert hora(entrada) == "2026-11-26 15:00", "la llegada va en el título: el evento no se mueve"
-    assert "Hora prevista" not in entrada["description"], "la hora ya está en el título"
+    assert "Hora prevista" not in desc(entrada), "la hora ya está en el título"
     assert len(s.avisos) == 1 and "sofá cama" in s.asuntos[0]
     assert "we will need the sofa bed" in s.avisos[0][1]
     assert "Correo en Yahoo Mail: «RE: Reservation for" in s.avisos[0][1]
@@ -263,9 +268,9 @@ def test_A_confirmacion_mensaje_reejecucion_idempotente_cancelacion(tmp_path):
     entrada = s.cal.ev("HMTEST0002")
     assert entrada["summary"].startswith("❌ CANCELADA · 🟢 ENTRADA Corazón de Madrid")
     assert entrada["colorId"] == "8"
-    assert entrada["description"] == "—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n👤 Lucia Romero · Código HMTEST0002", \
+    assert desc(entrada) == "—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n👤 Lucia Romero · Código HMTEST0002", \
         "cancelada: sin datos de preparación"
-    assert "👤 Lucia Romero" in entrada["description"]
+    assert "👤 Lucia Romero" in desc(entrada)
     assert len(s.cal.eventos) == 2 and len(s.avisos) == 1
 
 
@@ -287,7 +292,7 @@ def test_A2_segunda_peticion_de_entrar_antes_se_detecta_y_avisa(tmp_path):
     s.ejecutar()
     entrada = s.cal.ev("HMTEST0002")
     assert "⏰ pide entrar antes" in entrada["summary"], entrada["summary"]
-    assert "escribe arriba: #entrada HH:MM" in entrada["description"]
+    assert "escribe arriba: #entrada HH:MM" in desc(entrada)
     assert len(s.avisos) == 1 and "entrar antes" in s.asuntos[0], s.asuntos
     assert "⏰ Pide ENTRAR ANTES de las 15:00" in s.avisos[0][1]
     assert hora(entrada) == "2026-11-26 15:00", "sin acuerdo, el calendario no mueve la entrada"
@@ -317,7 +322,7 @@ def test_A4_recarga_manual_reconstruye_la_reserva_con_lo_ultimo_del_huesped(tmp_
     s.ejecutar(desde=datetime(2026, 9, 1, tzinfo=UTC))
     ev = s.cal.ev("HMTEST0002")
     assert ev["summary"] == "🟢 ENTRADA Corazón de Madrid · 2 pers · llega 18:00 · 🛋️ sofá cama", ev["summary"]
-    assert "Petición antigua" not in ev["description"]
+    assert "Petición antigua" not in desc(ev)
     assert len(s.cal.eventos) == 2
 
 
@@ -333,7 +338,7 @@ def test_A5_nombre_corto_de_config_y_formato_antiguo_se_corrigen_sin_correos(tmp
     cal.recalcular_limpiezas(datetime(2026, 10, 8).date(), dias=None)
     ev = s.cal.ev("HMTEST0002")
     assert ev["summary"] == "🟢 ENTRADA Tirso · 2 pers · entra 16:00 ✅"
-    assert ev["description"] == "#entrada 16:00\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n👥 Entran: 2 personas (2 adultos)\n🕒 Llegada: jue 26/11 a las 16:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002", \
+    assert desc(ev) == "#entrada 16:00\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n👥 Entran: 2 personas (2 adultos)\n🕒 Llegada: jue 26/11 a las 16:00   ·   Salida: mié 02/12 a las 11:00\n🛋️ Sofá cama: no\n🍼 Cuna: no\n\n👤 Lucia Romero · Código HMTEST0002", \
         "del formato anterior solo se conservan las etiquetas de acuerdo"
     assert s.cal.ev("HMTEST0002", "salida")["summary"] == "🔴 SALIDA Tirso · sale 11:00"
     assert leer_estado(cal.buscar_eventos_reserva("HMTEST0002", None, None, None))["alias"] == "Tirso"
@@ -418,14 +423,14 @@ def test_B3_evento_creado_desde_mensaje_lleva_aviso_y_se_completa_con_la_confirm
     s.ejecutar()
     assert len(s.cal.eventos) == 2
     ev = next(iter(s.cal.eventos.values()))
-    assert ev["description"].endswith("Se completará si llega."), ev["description"]
-    assert "ℹ️ Evento creado a partir de un mensaje del huésped" in ev["description"]
+    assert desc(ev).endswith("Se completará si llega."), desc(ev)
+    assert "ℹ️ Evento creado a partir de un mensaje del huésped" in desc(ev)
     # Llega la confirmación: es el mismo evento, se completa y desaparece el aviso
     s.buzon.recibir(replace(CONF_LUCIA, fecha_hora="2026-10-04 09:00", fecha_ref="2026-10-04"))
     s.ejecutar()
     assert len(s.cal.eventos) == 2
     ev = s.cal.ev("HMTEST0002")
-    assert "creado a partir de un mensaje" not in ev["description"]
+    assert "creado a partir de un mensaje" not in desc(ev)
 
 
 def test_B5_mensaje_de_anuncio_no_configurado_y_reserva_terminada_no_gasta_ia(tmp_path):
@@ -457,9 +462,9 @@ def test_C_crear_desde_mensaje_ej3_y_ej2_con_horas_cuna_y_avisos(tmp_path):
     assert e3["summary"] == "🟢 ENTRADA Antón Martín · 3 pers · llega 15:05 · 🍼 cuna"
     assert hora(e3) == "2026-09-23 15:00"
     assert s.cal.ev("Antón Martín", "salida")["summary"] == "🔴 SALIDA Antón Martín · sale 11:00"
-    assert "🍼 Cuna: SÍ (lo indica el huésped)" in e3["description"]
-    assert "🕒 Llegada: mié 23/09 a las 15:05   ·   Salida: dom 27/09 a las 11:00" in e3["description"]
-    assert "Pregunta si puede entrar hacia las 12:00" in e3["description"]
+    assert "🍼 Cuna: SÍ (lo indica el huésped)" in desc(e3)
+    assert "🕒 Llegada: mié 23/09 a las 15:05   ·   Salida: dom 27/09 a las 11:00" in desc(e3)
+    assert "Pregunta si puede entrar hacia las 12:00" in desc(e3)
     e2 = s.cal.ev("Lavapiés")
     assert e2["summary"] == "🟢 ENTRADA Lavapiés · 3 pers · llega 15:00"
     assert e2["start"]["dateTime"].startswith("2026-10-09")
@@ -475,7 +480,7 @@ def test_D_gemini_caido_palabras_clave_nota_y_un_solo_aviso_al_dia(tmp_path):
     s.ejecutar()
     e = s.cal.ev("Antón Martín")
     assert "🍼 cuna" in e["summary"]
-    assert "mensajes sin analizar por la IA" in e["description"]
+    assert "mensajes sin analizar por la IA" in desc(e)
     assert sum("Gemini no responde" in a for a, _ in s.tecnicos) == 1
     assert not any("Gemini" in a for a in s.asuntos), "los avisos técnicos no llegan al cliente"
     assert sum("cuna" in a for a in s.asuntos) == 1
@@ -528,7 +533,7 @@ def test_G_eml_reales_confirmacion_y_mensaje_con_hora_sofa_y_cuna(tmp_path):
     entrada = s.cal.ev("HMTEST0001")
     assert entrada["summary"].startswith("🟢 ENTRADA Antón Martín · 2 pers · llega 18:00"), entrada["summary"]
     assert "🛋️ sofá cama" in entrada["summary"] and "🍼 cuna" in entrada["summary"]
-    assert "Alojamiento" not in entrada["description"]
+    assert "Alojamiento" not in desc(entrada)
     assert len(s.avisos) == 1
 
 
@@ -540,7 +545,7 @@ def test_H_modelo_gemini_colgado_timeout_y_respaldo(tmp_path):
         s.buzon.recibir(c)
     s.ejecutar()
     assert any("gemini-respaldo" in u for u in s.gemini.llamadas)
-    assert "sin analizar por la IA" not in s.cal.ev("Antón Martín")["description"]
+    assert "sin analizar por la IA" not in desc(s.cal.ev("Antón Martín"))
     assert not any("Gemini no responde" in a for a, _ in s.tecnicos)
 
 
@@ -586,7 +591,7 @@ def test_J_remitente_que_no_es_de_airbnb_y_primera_ejecucion_sin_correos_antiguo
     s2.ejecutar()
     assert len(s2.avisos) == 1 and "NO está en el calendario" not in s2.avisos[0][1]
     assert len(s2.cal.eventos) == 2, "el mensaje crea los eventos aunque la confirmación sea anterior"
-    assert "creado a partir de un mensaje" in next(iter(s2.cal.eventos.values()))["description"]
+    assert "creado a partir de un mensaje" in desc(next(iter(s2.cal.eventos.values())))
 
 
 def test_K_estado_largo_se_trocea_y_al_acortarse_se_borran_los_trozos_sobrantes(tmp_path):
@@ -633,16 +638,16 @@ def test_L_rotacion_limpieza_ok_alerta_y_recalculo_al_cambiar_la_salida(tmp_path
     _guardar(cal, _reserva("ENTRA2", "2026-11-05", "2026-11-08"))
     ev = s.cal.ev("ENTRA2", "relevo")
     assert ev["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 11:00 · 2 pers"
-    assert "🧹 Limpieza: 05/11 de 11:00 a 15:00 (el huésped anterior sale ese día a las 11:00)" in ev["description"]
+    assert "🧹 Limpieza: 05/11 de 11:00 a 15:00 (el huésped anterior sale ese día a las 11:00)" in desc(ev)
     assert s.cal.ev("SALE1")["summary"] == "🟢 ENTRADA Lavapiés · 2 pers", "la reserva sin huésped anterior no lleva etiqueta"
     assert s.cal.ev("SALE1", "salida") is None, "sale en el relevo"
-    assert "Limpieza" not in s.cal.ev("ENTRA2", "salida")["description"], "la salida no lleva nada de limpieza"
+    assert "Limpieza" not in desc(s.cal.ev("ENTRA2", "salida")), "la salida no lleva nada de limpieza"
 
     # El huésped saliente dice que se va a las 13:30: sin acuerdo expreso se mantiene la salida estándar (11:00)
     _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-05", hora_salida="13:30"))
     ev = s.cal.ev("ENTRA2", "relevo")
     assert ev["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 11:00 · 2 pers", "se recalcula y sigue OK"
-    assert "sale ese día a las 11:00" in ev["description"]
+    assert "sale ese día a las 11:00" in desc(ev)
     assert ev["start"]["dateTime"].startswith("2026-11-05T11:00")
 
     # Si cancela el que sale, ya no hay rotación: el relevo se separa
@@ -690,13 +695,13 @@ def test_L3_horario_acordado_por_el_anfitrion_manda_y_se_conserva(tmp_path):
     ev = s.cal.ev("ENTRA2", "relevo")
 
     # Julien acuerda entrada a las 12:00 (deja 1 h de limpieza) y lo escribe en la web de Calendar (HTML)
-    ev["description"] = "#entrada 12h<br>" + ev["description"]
+    ev["description"] = "#entrada 12h<br>" + desc(ev)
     cal.recalcular_limpiezas(date(2026, 10, 13))
     ev = s.cal.ev("ENTRA2", "relevo")
     assert (ev["start"]["dateTime"], ev["end"]["dateTime"]) == ("2026-11-05T11:00:00", "2026-11-05T11:30:00"), \
         "el relevo dura 30 minutos desde la salida, aunque se entre a las 12:00"
     assert ev["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [ALERTA LIMPIEZA / AJUSTE HORARIO] · sale 11:00 · 2 pers · entra 12:00 ✅"
-    assert ev["description"].startswith("#entrada 12h\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n"), "lo escrito a mano se conserva (como texto)"
+    assert desc(ev).startswith("#entrada 12h\n\n—— Airbnb · automático (escribe tus notas encima de esta línea) ——\n"), "lo escrito a mano se conserva (como texto)"
 
     # Llega un correo nuevo de la reserva (p. ej. mensaje del huésped pidiendo las 10:00): el acuerdo sigue
     from airbnb_calendar.calendario import leer_estado
@@ -708,7 +713,7 @@ def test_L3_horario_acordado_por_el_anfitrion_manda_y_se_conserva(tmp_path):
 
     # Un acuerdo de salida tardía del huésped anterior también cuenta para la limpieza (la etiqueta vale en su entrada)
     sale = s.cal.ev("SALE1")
-    sale["description"] = "#salida 13:30\n" + sale["description"]
+    sale["description"] = "#salida 13:30\n" + desc(sale)
     cal.recalcular_limpiezas(date(2026, 10, 13))
     ev = s.cal.ev("ENTRA2", "relevo")
     assert (ev["start"]["dateTime"], ev["end"]["dateTime"]) == ("2026-11-05T13:30:00", "2026-11-05T14:00:00"), \
@@ -716,7 +721,7 @@ def test_L3_horario_acordado_por_el_anfitrion_manda_y_se_conserva(tmp_path):
     assert ev["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [ALERTA LIMPIEZA / AJUSTE HORARIO] · sale 13:30 ✅ · 2 pers · entra 12:00 ✅"
 
     # Si Julien borra la etiqueta, vuelve el horario estándar
-    ev["description"] = ev["description"].replace("#entrada 12h", "")
+    ev["description"] = desc(ev).replace("#entrada 12h", "")
     cal.recalcular_limpiezas(date(2026, 10, 13))
     assert "entra 12:00" not in s.cal.ev("ENTRA2", "relevo")["summary"]
 
@@ -732,7 +737,7 @@ def test_L5_cambios_a_mano_en_el_evento_no_se_sobrescriben(tmp_path):
     ev["start"]["dateTime"], ev["end"]["dateTime"] = "2026-11-05T13:30:00+01:00", "2026-11-05T14:00:00+01:00"
     ev["summary"] = "Lavapiés — familia García (llaves en recepción)"
     ev["colorId"] = "3"
-    ev["description"] = "Traer toallas extra\n" + ev["description"]
+    ev["description"] = "Traer toallas extra\n" + desc(ev)
 
     # Llega un mensaje nuevo de la reserva y además pasa el recálculo diario
     eventos = cal.buscar_eventos_reserva("ENTRA2", None, None, None)
@@ -746,19 +751,19 @@ def test_L5_cambios_a_mano_en_el_evento_no_se_sobrescriben(tmp_path):
         "se queda donde lo dejó"
     assert ev["summary"] == "Lavapiés — familia García (llaves en recepción)"
     assert ev["colorId"] == "3"
-    assert ev["description"].startswith("Traer toallas extra\n\n—— Airbnb")
-    assert "📝 Peticiones:\n   • Trona" in ev["description"], "la parte automática sí se actualiza"
+    assert desc(ev).startswith("Traer toallas extra\n\n—— Airbnb")
+    assert "📝 Peticiones:\n   • Trona" in desc(ev), "la parte automática sí se actualiza"
     salida = s.cal.ev("ENTRA2", "salida")
     assert salida["start"]["dateTime"].startswith("2026-11-08T11:00"), "lo no tocado sigue siendo automático"
     assert salida["summary"] == "🔴 SALIDA Lavapiés · sale 11:00"
 
     # Si edita también la parte automática, la descripción pasa a ser suya
-    ev["description"] = ev["description"].replace("Trona", "Trona (ya está en el piso)")
+    ev["description"] = desc(ev).replace("Trona", "Trona (ya está en el piso)")
     e = leer_estado(cal.buscar_eventos_reserva("ENTRA2", None, None, None))
     e["peticiones"] = ["Trona", "Parking"]
     cal.guardar_reserva(e, cal.buscar_eventos_reserva("ENTRA2", None, None, None), None)
-    assert "Trona (ya está en el piso)" in s.cal.ev("ENTRA2", "relevo")["description"]
-    assert "Parking" not in s.cal.ev("ENTRA2", "relevo")["description"]
+    assert "Trona (ya está en el piso)" in desc(s.cal.ev("ENTRA2", "relevo"))
+    assert "Parking" not in desc(s.cal.ev("ENTRA2", "relevo"))
 
 
 def test_L7_nota_anadida_en_la_web_html_no_bloquea_las_actualizaciones(tmp_path):
@@ -768,12 +773,12 @@ def test_L7_nota_anadida_en_la_web_html_no_bloquea_las_actualizaciones(tmp_path)
     ev = s.cal.ev("ENTRA2")
     # Calendar web guarda la descripción en HTML al editarla
     ev["description"] = ("Llamar al llegar &amp; dejar&nbsp;toallas<br>" +
-                         ev["description"].replace("\n", "<br>"))
+                         desc(ev).replace("\n", "<br>"))
     eventos = cal.buscar_eventos_reserva("ENTRA2", None, None, None)
     e = leer_estado(eventos)
     e["peticiones"] = ["Trona"]
     cal.guardar_reserva(e, eventos, None)
-    d = s.cal.ev("ENTRA2")["description"]
+    d = desc(s.cal.ev("ENTRA2"))
     assert d.startswith("Llamar al llegar & dejar toallas\n\n—— Airbnb"), d
     assert "• Trona" in d
 
@@ -804,45 +809,45 @@ def test_L6_locker_compartido_dos_links_si_el_otro_piso_no_tiene_huesped(tmp_pat
     cal.recalcular_limpiezas(date(2026, 12, 1), dias=None)
 
     # El 11 Lavapiés no tiene huésped: la salida de Antón Martín lleva los dos links
-    assert s.cal.ev("ANT1", "salida")["description"].endswith(
+    assert desc(s.cal.ev("ANT1", "salida")).endswith(
         "🔑 Locker: Lavapiés no tiene huésped y su llave puede estar en uno de los dos. Prueba Lavapies y, si está "
         "ocupado, Lavapies II. Avisa al anfitrión de cuál has usado." + DOS_LINKS)
     # ...y la entrada siguiente de Antón Martín avisa de comprobar en cuál se dejó antes de mandar el link
     assert ("🔑 Locker: ⚠️ el 11/12 limpieza deja la llave en Lavapies o en Lavapies II (Lavapiés no tiene huésped ese día). "
-            "Comprueba en cuál antes de mandar el link." + DOS_LINKS) in s.cal.ev("ANT2")["description"]
+            "Comprueba en cuál antes de mandar el link." + DOS_LINKS) in desc(s.cal.ev("ANT2"))
     # El 5 Antón Martín tenía huésped: un solo link, al salir y en la entrada siguiente
-    assert s.cal.ev("LAV1", "salida")["description"].endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
-    assert "🔑 Locker (Lavapies): https://k/compartido\n" in s.cal.ev("LAV2")["description"]
+    assert desc(s.cal.ev("LAV1", "salida")).endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
+    assert "🔑 Locker (Lavapies): https://k/compartido\n" in desc(s.cal.ev("LAV2"))
     for codigo in ("LAV1", "ANT1"):
-        assert "🔑 Locker (Lavapies): https://k/compartido\n" in s.cal.ev(codigo)["description"], "sin salida anterior conocida"
+        assert "🔑 Locker (Lavapies): https://k/compartido\n" in desc(s.cal.ev(codigo)), "sin salida anterior conocida"
     assert _sin_escrituras(s, cal, date(2026, 12, 1)), "guardar y recalcular dicen lo mismo"
 
     # Entra alguien en Lavapiés del 9 al 13: el 11 ya hay huésped, pero el 13 Antón Martín sigue sin él hasta la tarde
     _guardar(cal, _reserva("LAV3", "2026-12-09", "2026-12-13"))
     cal.recalcular_limpiezas(date(2026, 12, 1), dias=None)
-    assert s.cal.ev("ANT1", "salida")["description"].endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
-    assert "🔑 Locker (Lavapies): https://k/compartido\n" in s.cal.ev("ANT2")["description"]
-    assert s.cal.ev("LAV3", "salida")["description"].endswith(
+    assert desc(s.cal.ev("ANT1", "salida")).endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
+    assert "🔑 Locker (Lavapies): https://k/compartido\n" in desc(s.cal.ev("ANT2"))
+    assert desc(s.cal.ev("LAV3", "salida")).endswith(
         "🔑 Locker: Antón Martín no tiene huésped y su llave puede estar en uno de los dos. Prueba Lavapies y, si está "
         "ocupado, Lavapies II. Avisa al anfitrión de cuál has usado." + DOS_LINKS)
-    assert "⚠️ el 13/12 limpieza deja la llave" in s.cal.ev("LAV2")["description"]
+    assert "⚠️ el 13/12 limpieza deja la llave" in desc(s.cal.ev("LAV2"))
 
     # Las canceladas no cuentan como huésped ni llevan locker
     _guardar(cal, _reserva("LAV3", "2026-12-09", "2026-12-13", cancelada=True))
     cal.recalcular_limpiezas(date(2026, 12, 1), dias=None)
-    assert "Lavapiés no tiene huésped" in s.cal.ev("ANT1", "salida")["description"]
-    assert "Locker" not in s.cal.ev("LAV3")["description"] and "Locker" not in s.cal.ev("LAV3", "salida")["description"]
+    assert "Lavapiés no tiene huésped" in desc(s.cal.ev("ANT1", "salida"))
+    assert "Locker" not in desc(s.cal.ev("LAV3")) and "Locker" not in desc(s.cal.ev("LAV3", "salida"))
     # Si el huésped de Antón Martín se va antes (el 22, la reserva acaba el 25), desde ese día su llave puede estar en el
     # locker
     _guardar(cal, _reserva("ANT3", "2026-12-18", "2026-12-25", alojamiento=anton.nombre, dia_salida="2026-12-22"))
     _guardar(cal, _reserva("LAV4", "2026-12-19", "2026-12-21"))
     _guardar(cal, _reserva("LAV5", "2026-12-21", "2026-12-23"))
-    assert "Prueba Lavapies" not in s.cal.ev("LAV5", "relevo")["description"], "el 21 aún está"
-    assert "Antón Martín no tiene huésped" in s.cal.ev("LAV5", "salida")["description"], "el 23 ya se ha ido"
+    assert "Prueba Lavapies" not in desc(s.cal.ev("LAV5", "relevo")), "el 21 aún está"
+    assert "Antón Martín no tiene huésped" in desc(s.cal.ev("LAV5", "salida")), "el 23 ya se ha ido"
     # Tirso (Corazón de Madrid) tiene el suyo: nunca dos links
     s.cfg.alojamientos[0].locker = "https://k/tirso"
     _guardar(cal, _reserva("TIR1", "2026-12-02", "2026-12-11", alojamiento=s.cfg.alojamientos[0].nombre))
-    assert s.cal.ev("TIR1", "salida")["description"].endswith("\n\n🔑 Locker: https://k/tirso")
+    assert desc(s.cal.ev("TIR1", "salida")).endswith("\n\n🔑 Locker: https://k/tirso")
 
 
 def test_L6b_locker_compartido_cuenta_las_reservas_con_el_nombre_antiguo_del_anuncio(tmp_path):
@@ -851,9 +856,9 @@ def test_L6b_locker_compartido_cuenta_las_reservas_con_el_nombre_antiguo_del_anu
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
     _guardar(cal, _reserva("ANT1", "2026-12-03", "2026-12-12", alojamiento=anton.otros_nombres[0]))
     _guardar(cal, _reserva("LAV1", "2026-12-01", "2026-12-05"))
-    assert s.cal.ev("LAV1", "salida")["description"].endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
+    assert desc(s.cal.ev("LAV1", "salida")).endswith("\n\n🔑 Locker (Lavapies): https://k/compartido")
     _guardar(cal, _reserva("LAV2", "2026-12-08", "2026-12-11"))
-    assert "Prueba Lavapies" not in s.cal.ev("LAV2", "salida")["description"]
+    assert "Prueba Lavapies" not in desc(s.cal.ev("LAV2", "salida"))
 
 
 def test_L7_la_salida_solo_dice_a_que_hora_sale_y_nunca_despues_de_las_11_sin_acuerdo(tmp_path):
@@ -866,19 +871,19 @@ def test_L7_la_salida_solo_dice_a_que_hora_sale_y_nunca_despues_de_las_11_sin_ac
     salida, entrada = s.cal.ev("SALE1", "salida"), s.cal.ev("SALE1")
     assert salida["start"]["dateTime"] == "2026-11-05T11:00:00"
     assert salida["summary"] == "🔴 SALIDA Lavapiés · sale 11:00"
-    assert salida["description"] == (SEPARADOR + "\n🕒 Salida: jue 05/11 a las 11:00\n\n🔑 Locker: https://k/compartido"), \
+    assert desc(salida) == (SEPARADOR + "\n🕒 Salida: jue 05/11 a las 11:00\n\n🔑 Locker: https://k/compartido"), \
         "solo la hora y el locker, sin los datos de la entrada"
-    assert "14:30" not in entrada["description"] and "Salida: jue 05/11 a las 11:00" in entrada["description"]
-    assert "🔑 Locker: https://k/compartido" in entrada["description"]
+    assert "14:30" not in desc(entrada) and "Salida: jue 05/11 a las 11:00" in desc(entrada)
+    assert "🔑 Locker: https://k/compartido" in desc(entrada)
 
     # Si Julien lo acuerda, sale a esa hora
     salida = s.cal.ev("SALE1", "salida")
-    salida["description"] = "#salida 14:30\n" + salida["description"]
+    salida["description"] = "#salida 14:30\n" + desc(salida)
     _guardar(cal, leer_estado(cal.buscar_eventos_reserva("SALE1", None, None, None)))
     salida = s.cal.ev("SALE1", "salida")
     assert salida["start"]["dateTime"] == "2026-11-05T14:30:00"
     assert salida["summary"] == "🔴 SALIDA Lavapiés · sale 14:30 ✅"
-    assert salida["description"].endswith(SEPARADOR + "\n🕒 Salida: jue 05/11 a las 14:30 (acordada)"
+    assert desc(salida).endswith(SEPARADOR + "\n🕒 Salida: jue 05/11 a las 14:30 (acordada)"
                                           "\n\n🔑 Locker: https://k/compartido")
 
 
@@ -886,7 +891,7 @@ def test_L8_la_sugerencia_de_etiqueta_en_la_parte_automatica_no_es_un_acuerdo(tm
     s = Entorno(tmp_path)
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
     _guardar(cal, _reserva("ENTRA2", "2026-11-05", "2026-11-08", entrada_anticipada="12:30"))
-    assert "escribe arriba: #entrada 12:30" in s.cal.ev("ENTRA2")["description"]
+    assert "escribe arriba: #entrada 12:30" in desc(s.cal.ev("ENTRA2"))
     e = leer_estado(cal.buscar_eventos_reserva("ENTRA2", None, None, None))
     assert e["acuerdo_entrada"] is None, "solo cuenta lo que escribe el anfitrión encima de la línea"
     assert s.cal.ev("ENTRA2")["start"]["dateTime"].startswith("2026-11-05T15:00")
@@ -898,15 +903,15 @@ def test_L8b_la_peticion_de_salir_mas_tarde_va_en_la_salida_y_desaparece_al_acor
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
     _guardar(cal, _reserva("TARDE1", "2026-11-01", "2026-11-05", salida_tardia="14:00"))
     salida, entrada = s.cal.ev("TARDE1", "salida"), s.cal.ev("TARDE1")
-    assert salida["description"] == (SEPARADOR + "\n⌛ PIDE SALIR DESPUÉS (a las 14:00). Si lo aceptas, escribe arriba:"
+    assert desc(salida) == (SEPARADOR + "\n⌛ PIDE SALIR DESPUÉS (a las 14:00). Si lo aceptas, escribe arriba:"
                                       " #salida 14:00\n\n🕒 Salida: jue 05/11 a las 11:00")
-    assert "SALIR DESPUÉS" not in entrada["description"]
+    assert "SALIR DESPUÉS" not in desc(entrada)
     assert salida["start"]["dateTime"] == "2026-11-05T11:00:00", "pedirlo no es un acuerdo"
 
-    salida["description"] = "#salida 14:00\n" + salida["description"]
+    salida["description"] = "#salida 14:00\n" + desc(salida)
     _guardar(cal, leer_estado(cal.buscar_eventos_reserva("TARDE1", None, None, None)))
     salida = s.cal.ev("TARDE1", "salida")
-    assert salida["description"] == "#salida 14:00\n\n" + SEPARADOR + "\n🕒 Salida: jue 05/11 a las 14:00 (acordada)"
+    assert desc(salida) == "#salida 14:00\n\n" + SEPARADOR + "\n🕒 Salida: jue 05/11 a las 14:00 (acordada)"
     assert salida["start"]["dateTime"] == "2026-11-05T14:00:00"
 
 
@@ -949,7 +954,7 @@ def test_N1_una_confirmacion_crea_una_entrada_y_una_salida_cortas_con_la_ubicaci
     assert salida["summary"] == "🔴 SALIDA Corazón de Madrid · sale 11:00"
     assert (entrada["colorId"], salida["colorId"]) == ("10", "11")
     assert entrada["location"] == salida["location"] == "Plaza de Tirso de Molina 18, Madrid"
-    assert salida["description"].endswith("\n🕒 Salida: mié 02/12 a las 11:00")
+    assert desc(salida).endswith("\n🕒 Salida: mié 02/12 a las 11:00")
 
 
 def test_N1b_titulos_completos_de_la_entrada_y_la_salida(tmp_path):
@@ -964,7 +969,7 @@ def test_N1b_titulos_completos_de_la_entrada_y_la_salida(tmp_path):
     assert entrada["summary"] == "🟢 ENTRADA Lavapiés · [LIMPIEZA OK] · 3 pers · llega 18:30 · ⏰ pide entrar 12:00 · 🛋️ sofá cama · 🍼 cuna"
     assert salida["summary"] == "🔴 SALIDA Lavapiés · sale 10:00"
     assert hora(entrada) == "2026-11-05 15:00" and hora(salida) == "2026-11-08 11:00", "las horas del huésped van en el título"
-    assert "🧹 Limpieza" in entrada["description"] and "Limpieza" not in salida["description"]
+    assert "🧹 Limpieza" in desc(entrada) and "Limpieza" not in desc(salida)
 
     # Si el anterior sale el mismo día, la entrada es el relevo: de su salida a la llegada de este
     _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-05"))
@@ -986,9 +991,9 @@ def test_N1c_el_relevo_no_se_adelanta_si_el_que_sale_se_va_temprano(tmp_path):
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 07:00 · 2 pers · ⏰ pide entrar antes"
     assert (hora(relevo), hora(relevo, "end")) == ("2026-11-12 11:00", "2026-11-12 11:30")
-    assert "🕒 Salida: jue 12/11 a las 07:00" in relevo["description"]
+    assert "🕒 Salida: jue 12/11 a las 07:00" in desc(relevo)
 
-    relevo["description"] = "#salida 9:30\n\n" + relevo["description"]
+    relevo["description"] = "#salida 9:30\n\n" + desc(relevo)
     _guardar(cal, _reserva("SALE1", "2026-11-10", "2026-11-12", hora_salida="07:00"))
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert hora(relevo) == "2026-11-12 09:30" and "sale 09:30 ✅" in relevo["summary"], "solo la etiqueta lo mueve"
@@ -1047,7 +1052,7 @@ def test_N2_un_evento_movido_a_mano_se_queda_donde_lo_dejaron_y_solo_una_etiquet
     assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 09:00 · 2 pers"
 
     # Julien acuerda con el huésped la salida a las 12:00: la etiqueta sí lo mueve
-    relevo["description"] = "#salida 12:00\n" + relevo["description"]
+    relevo["description"] = "#salida 12:00\n" + desc(relevo)
     cal.recalcular_limpiezas(date(2026, 10, 13))
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert (relevo["start"]["dateTime"], relevo["end"]["dateTime"]) == ("2026-11-05T12:00:00", "2026-11-05T12:30:00")
@@ -1075,7 +1080,7 @@ def test_N2c_al_juntarse_o_separarse_el_relevo_un_evento_movido_va_a_su_hora(tmp
     entrada["start"]["dateTime"], entrada["end"]["dateTime"] = "2026-11-05T17:00:00+01:00", "2026-11-05T17:30:00+01:00"
     _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-04"))
     salida = s.cal.ev("SALE1", "salida")
-    salida["description"] = "#salida 15:00\n" + salida["description"]
+    salida["description"] = "#salida 15:00\n" + desc(salida)
     # Se juntan con una #salida a la misma hora que tenía la entrada: el relevo no se queda a la hora de la entrada
     _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-05"))
     relevo = s.cal.ev("ENTRA2", "relevo")
@@ -1098,11 +1103,11 @@ def test_N2d_una_etiqueta_mueve_el_evento_movido_y_al_quitarla_vuelve_a_la_estan
     salida = s.cal.ev("SOLO1", "salida")
     salida["start"]["dateTime"], salida["end"]["dateTime"] = "2026-11-08T14:00:00+01:00", "2026-11-08T14:30:00+01:00"
     assert _sin_escrituras(s, cal, date(2026, 10, 13))
-    salida["description"] = "#salida 12:00\n" + salida["description"]
+    salida["description"] = "#salida 12:00\n" + desc(salida)
     cal.recalcular_limpiezas(date(2026, 10, 13))
     salida = s.cal.ev("SOLO1", "salida")
     assert (salida["start"]["dateTime"], salida["end"]["dateTime"]) == ("2026-11-08T12:00:00", "2026-11-08T12:30:00")
-    salida["description"] = salida["description"].replace("#salida 12:00\n", "")
+    salida["description"] = desc(salida).replace("#salida 12:00\n", "")
     cal.recalcular_limpiezas(date(2026, 10, 13))
     salida = s.cal.ev("SOLO1", "salida")
     assert (salida["start"]["dateTime"], salida["end"]["dateTime"]) == ("2026-11-08T11:00:00", "2026-11-08T11:30:00")
@@ -1145,7 +1150,7 @@ def test_N3_evento_antiguo_de_toda_la_estancia_pasa_a_entrada_y_salida_con_sus_n
     assert (entrada["start"]["dateTime"], entrada["end"]["dateTime"]) == ("2026-11-05T15:00:00", "2026-11-05T15:30:00"), \
         "vuelve a su hora y se acorta"
     assert entrada["summary"] == "🟢 ENTRADA Lavapiés · 2 pers"
-    assert entrada["description"].startswith("#salida 13:00\nLlaves en el buzón\n\n" + SEPARADOR + "\n"), \
+    assert desc(entrada).startswith("#salida 13:00\nLlaves en el buzón\n\n" + SEPARADOR + "\n"), \
         "la etiqueta y las notas se conservan"
     assert (salida["start"]["dateTime"], salida["end"]["dateTime"]) == ("2026-11-08T13:00:00", "2026-11-08T13:30:00")
     assert salida["summary"] == "🔴 SALIDA Lavapiés · sale 13:00 ✅"
@@ -1162,7 +1167,7 @@ def test_N4_recalcular_con_la_salida_fuera_del_rango_no_la_duplica_y_lee_sus_acu
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
     _guardar(cal, _reserva("LARGA", "2026-11-10", "2026-11-20"))       # la salida queda después de hoy + 30 días
     salida = s.cal.ev("LARGA", "salida")
-    salida["description"] = "#entrada 13:00\n" + salida["description"]   # acuerdo escrito en el evento de salida
+    salida["description"] = "#entrada 13:00\n" + desc(salida)   # acuerdo escrito en el evento de salida
     cal.recalcular_limpiezas(date(2026, 10, 13))
     assert sorted(ev["extendedProperties"]["private"]["airbnb_parte"] for ev in s.cal.eventos.values()) == ["entrada", "salida"]
     assert s.cal.ev("LARGA", "salida")["id"] == salida["id"]
@@ -1210,7 +1215,7 @@ def test_N7_conversion_cortada_a_medias_converge_en_la_siguiente_ejecucion(tmp_p
     eventos = cal.buscar_eventos_reserva("ANTIGUO", None, None, None)
     with pytest.raises(RuntimeError):
         cal.guardar_reserva(leer_estado(eventos), eventos, None)     # llega un correo; Google falla al crear la salida
-    assert len(s.cal.eventos) == 1 and s.cal.ev("ANTIGUO")["description"].startswith("#salida 13:00\n")
+    assert len(s.cal.eventos) == 1 and desc(s.cal.ev("ANTIGUO")).startswith("#salida 13:00\n")
     s.cal.request = original
     cal.recalcular_limpiezas(date(2026, 10, 13))
     cal.recalcular_limpiezas(date(2026, 10, 13))
@@ -1396,7 +1401,7 @@ def test_W_reserva_terminada_no_gasta_ia(tmp_path):
     s.ejecutar(desde=datetime(2026, 9, 1, tzinfo=UTC))
     assert s.gemini.llamadas == []
     assert s.cal.ev("HMTEST0002")["summary"] == "🟢 ENTRADA Corazón de Madrid · 2 pers", "el evento se crea con los datos de la reserva"
-    assert "sin analizar" not in s.cal.ev("HMTEST0002")["description"]
+    assert "sin analizar" not in desc(s.cal.ev("HMTEST0002"))
     assert s.avisos == []
 
 
@@ -1435,7 +1440,7 @@ def test_Z_cuota_diaria_de_gemini_agotada_aviso_claro_al_desarrollador(tmp_path)
     asunto, cuerpo = s.tecnicos[0]
     assert asunto == "⚠️ Airbnb → Calendar: cuota diaria de Gemini agotada"
     assert "se renueva hacia las 9:00" in cuerpo and "GEMINI_API_KEY" not in cuerpo
-    assert "sin analizar por la IA" in s.cal.ev("HMTEST0002")["description"]
+    assert "sin analizar por la IA" in desc(s.cal.ev("HMTEST0002"))
 
 
 def test_Z2_la_descripcion_muestra_la_hora_acordada(tmp_path):
@@ -1445,11 +1450,11 @@ def test_Z2_la_descripcion_muestra_la_hora_acordada(tmp_path):
     s.ejecutar()
     ev = s.cal.ev("HMTEST0002")
     assert "⏰ pide entrar 12:00" in ev["summary"] and "llega 12:00" not in ev["summary"], "sin repetir la hora"
-    ev["description"] = "#entrada 13:00\n" + ev["description"]       # Julien ofrece las 13:00
+    ev["description"] = "#entrada 13:00\n" + desc(ev)       # Julien ofrece las 13:00
     Calendario(s.cfg, s.cal, dormir=lambda _: None).recalcular_limpiezas(datetime(2026, 10, 8).date(), dias=None)
     ev = s.cal.ev("HMTEST0002")
     assert "entra 13:00 ✅" in ev["summary"]
-    assert "🕒 Llegada: jue 26/11 a las 13:00" in ev["description"], ev["description"]
+    assert "🕒 Llegada: jue 26/11 a las 13:00" in desc(ev), desc(ev)
 
 
 def test_N8_evento_antiguo_movido_a_otro_dia_vuelve_a_su_dia_y_hora(tmp_path):
@@ -1620,7 +1625,7 @@ def test_Q2_cambio_de_fechas_del_que_sale_separa_el_relevo_en_la_siguiente_ejecu
     _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-05"))
     _guardar(cal, _reserva("ENTRA2", "2026-11-05", "2026-11-08"))
     relevo = s.cal.ev("ENTRA2", "relevo")
-    relevo["description"] = "#salida 10:00\n#entrada 16:00\nLlaves en el buzón\n" + relevo["description"]
+    relevo["description"] = "#salida 10:00\n#entrada 16:00\nLlaves en el buzón\n" + desc(relevo)
     # El que sale cambia de fechas fuera de este flujo: ahora sale el 03/11
     for sale in [e for e in s.cal.eventos.values() if e["extendedProperties"]["private"].get("airbnb_codigo") == "SALE1"]:
         s.cal.eventos.pop(sale["id"])
@@ -1630,11 +1635,11 @@ def test_Q2_cambio_de_fechas_del_que_sale_separa_el_relevo_en_la_siguiente_ejecu
     entra = s.cal.ev("ENTRA2")
     assert entra["id"] == relevo["id"]
     assert entra["summary"] == "🟢 ENTRADA Lavapiés · 2 pers · entra 16:00 ✅"
-    assert entra["description"].startswith("#entrada 16:00\nLlaves en el buzón\n\n—— Airbnb"), "sin la #salida del otro"
+    assert desc(entra).startswith("#entrada 16:00\nLlaves en el buzón\n\n—— Airbnb"), "sin la #salida del otro"
     sale = s.cal.ev("SALE1", "salida")
     assert sale["summary"] == "🔴 SALIDA Lavapiés · sale 10:00 ✅", "su #salida vuelve con ella"
     assert sale["start"]["dateTime"] == "2026-11-03T10:00:00"
-    assert sale["description"].startswith("#salida 10:00\nLlaves en el buzón\n\n—— Airbnb")
+    assert desc(sale).startswith("#salida 10:00\nLlaves en el buzón\n\n—— Airbnb")
 
 
 def _relevo_completo(s):
@@ -1650,8 +1655,8 @@ def _relevo_completo(s):
     finally:
         reglas.es_relevo = original
     sale, entra = s.cal.ev("SALE1", "salida"), s.cal.ev("ENTRA2")
-    sale["description"] = "#salida 12:00\n#entrada 16:00\nNota de Marc\n\n" + sale["description"]
-    entra["description"] = "#salida 10:00\n#entrada 17:00\nNota de Laura\n\n" + entra["description"]
+    sale["description"] = "#salida 12:00\n#entrada 16:00\nNota de Marc\n\n" + desc(sale)
+    entra["description"] = "#salida 10:00\n#entrada 17:00\nNota de Laura\n\n" + desc(entra)
     return cal
 
 
@@ -1663,7 +1668,7 @@ def _acuerdos(cal, codigo):
 def _foto(s):
     """Lo que ve el anfitrión de cada evento, sin ids ni propiedades internas."""
     return sorted((ev["extendedProperties"]["private"]["airbnb_parte"], ev["extendedProperties"]["private"].get("airbnb_codigo"),
-                   ev["summary"], ev["description"], ev["start"]["dateTime"], ev["end"]["dateTime"], ev["colorId"])
+                   ev["summary"], desc(ev), ev["start"]["dateTime"], ev["end"]["dateTime"], ev["colorId"])
                   for ev in s.cal.eventos.values())
 
 
@@ -1673,7 +1678,7 @@ def test_R1_la_confirmacion_del_que_entra_junta_la_salida_del_anterior_en_un_rel
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
     _guardar(cal, _reserva("SALE1", "2026-11-20", "2026-11-26", alojamiento=s.cfg.alojamientos[0].nombre, huesped="Marc Pérez"))
     sale = s.cal.ev("SALE1", "salida")
-    sale["description"] = "#salida 12:00\n#entrada 16:00\nLlaves en el buzón\n\n" + sale["description"]
+    sale["description"] = "#salida 12:00\n#entrada 16:00\nLlaves en el buzón\n\n" + desc(sale)
     s.buzon.recibir(CONF_LUCIA)                                       # Lucía entra el 26/11, el día que sale Marc
     s.ejecutar()
     assert sorted((ev["extendedProperties"]["private"]["airbnb_parte"], ev["extendedProperties"]["private"]["airbnb_codigo"])
@@ -1682,7 +1687,7 @@ def test_R1_la_confirmacion_del_que_entra_junta_la_salida_del_anterior_en_un_rel
     assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Corazón de Madrid · [LIMPIEZA OK] · sale 12:00 ✅ · 2 pers"
     assert (hora(relevo), hora(relevo, "end")) == ("2026-11-26 12:00", "2026-11-26 12:30")
     assert relevo["colorId"] == "7"
-    assert relevo["description"] == (
+    assert desc(relevo) == (
         "#salida 12:00\nLlaves en el buzón\n\n" + SEPARADOR + "\n"
         "🔴 SALE: Marc Pérez · Código SALE1\n"
         "🕒 Salida: jue 26/11 a las 12:00 (acordada)\n\n"
@@ -1693,9 +1698,9 @@ def test_R1_la_confirmacion_del_que_entra_junta_la_salida_del_anterior_en_un_rel
         "🛋️ Sofá cama: no\n"
         "🍼 Cuna: no"), "las notas de la salida pasan al relevo; la #entrada de Marc, a su entrada"
     entrada = s.cal.ev("SALE1")
-    assert entrada["description"].startswith("#entrada 16:00\n\n" + SEPARADOR)
+    assert desc(entrada).startswith("#entrada 16:00\n\n" + SEPARADOR)
     assert entrada["summary"] == "🟢 ENTRADA Corazón de Madrid · 2 pers · entra 16:00 ✅"
-    assert "Salida: jue 26/11 a las 12:00" in entrada["description"]
+    assert "Salida: jue 26/11 a las 12:00" in desc(entrada)
     assert _acuerdos(cal, "SALE1") == ("16:00", "12:00") and _acuerdos(cal, "HMTEST0002") == (None, None)
 
 
@@ -1711,7 +1716,7 @@ def test_R2_el_que_sale_pide_salir_mas_tarde_y_se_ve_en_el_relevo(tmp_path):
     s.ejecutar()
     assert len(s.cal.eventos) == 3 and s.cal.ev("HMTEST0002", "salida") is None, "no se crea su salida"
     relevo = s.cal.ev("ENTRA2", "relevo")
-    assert relevo["description"].split("\n")[1] == \
+    assert desc(relevo).split("\n")[1] == \
         "⌛ PIDE SALIR DESPUÉS (a las 13:00). Si lo aceptas, escribe arriba: #salida 13:00"
     assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Corazón de Madrid · [LIMPIEZA OK] · sale 11:00 · 2 pers"
     assert (hora(relevo), hora(relevo, "end")) == ("2026-12-02 11:00", "2026-12-02 11:30"), "pedirlo no es un acuerdo"
@@ -1730,9 +1735,9 @@ def test_R2b_el_que_sale_se_va_la_vispera_no_pide_salir_mas_tarde(tmp_path):
     assert s.asuntos == [], "irse la víspera no es pedir salir más tarde"
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Corazón de Madrid · [LIMPIEZA OK] · sale 01/12 20:00 · 2 pers"
-    assert "⌛" not in relevo["description"]
-    assert "🕒 Salida: mar 01/12 a las 20:00 (se va antes: la reserva acaba el mié 02/12)" in relevo["description"]
-    assert "(el huésped anterior sale el día anterior a las 20:00)" in relevo["description"]
+    assert "⌛" not in desc(relevo)
+    assert "🕒 Salida: mar 01/12 a las 20:00 (se va antes: la reserva acaba el mié 02/12)" in desc(relevo)
+    assert "(el huésped anterior sale el día anterior a las 20:00)" in desc(relevo)
     assert (hora(relevo), hora(relevo, "end")) == ("2026-12-02 11:00", "2026-12-02 11:30"), "el evento no se mueve"
 
     s.buzon.recibir(_mensaje_lucia("We have left the apartment, the key is on the table.", "2026-12-01 19:52"))
@@ -1749,16 +1754,16 @@ def test_R3_salida_acordada_en_el_relevo(tmp_path):
     _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-05"))
     _guardar(cal, _reserva("ENTRA2", "2026-11-05", "2026-11-08"))
     relevo = s.cal.ev("ENTRA2", "relevo")
-    relevo["description"] = "#salida 12:00\n" + relevo["description"]
+    relevo["description"] = "#salida 12:00\n" + desc(relevo)
     cal.recalcular_limpiezas(date(2026, 10, 13))
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert (relevo["start"]["dateTime"], relevo["end"]["dateTime"]) == ("2026-11-05T12:00:00", "2026-11-05T12:30:00")
     assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 12:00 ✅ · 2 pers"
-    assert "🕒 Salida: jue 05/11 a las 12:00 (acordada)" in relevo["description"]
-    assert "Salida: jue 05/11 a las 12:00" in s.cal.ev("SALE1")["description"], "la entrada del que sale también"
+    assert "🕒 Salida: jue 05/11 a las 12:00 (acordada)" in desc(relevo)
+    assert "Salida: jue 05/11 a las 12:00" in desc(s.cal.ev("SALE1")), "la entrada del que sale también"
     assert _acuerdos(cal, "SALE1") == (None, "12:00")
     assert _acuerdos(cal, "ENTRA2") == (None, None), "la #salida del relevo no es del que entra"
-    assert "Salida: dom 08/11 a las 11:00" in relevo["description"]
+    assert "Salida: dom 08/11 a las 11:00" in desc(relevo)
 
     antes, escrituras = copy.deepcopy(s.cal.eventos), cal.stats["limpiezas_recalculadas"]
     cal.recalcular_limpiezas(date(2026, 10, 13))
@@ -1766,7 +1771,7 @@ def test_R3_salida_acordada_en_el_relevo(tmp_path):
 
     # Una #salida antigua en la entrada del que sale no gana a la del relevo, que es la que muestra su hora
     entrada = s.cal.ev("SALE1")
-    entrada["description"] = "#salida 11:30\n" + entrada["description"]
+    entrada["description"] = "#salida 11:30\n" + desc(entrada)
     assert _acuerdos(cal, "SALE1") == (None, "12:00")
 
 
@@ -1778,13 +1783,13 @@ def test_R4_si_cancela_uno_el_relevo_se_separa_y_cada_nota_vuelve_a_su_reserva(t
         _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-05"))
         _guardar(cal, _reserva("ENTRA2", "2026-11-05", "2026-11-08"))
         relevo = s.cal.ev("ENTRA2", "relevo")
-        relevo["description"] = "#salida 12:00\n#entrada 16:00\nLlaves en el buzón\n" + relevo["description"]
+        relevo["description"] = "#salida 12:00\n#entrada 16:00\nLlaves en el buzón\n" + desc(relevo)
         _guardar(cal, {**leer_estado(cal.buscar_eventos_reserva(cancela, None, None, None)), "cancelada": True})
 
         sale, entra = s.cal.ev("SALE1", "salida"), s.cal.ev("ENTRA2")
         assert entra["id"] == relevo["id"] and s.cal.ev("ENTRA2", "relevo") is None
-        assert sale["description"].startswith("#salida 12:00\nLlaves en el buzón\n\n" + SEPARADOR), cancela
-        assert entra["description"].startswith("#entrada 16:00\nLlaves en el buzón\n\n" + SEPARADOR), cancela
+        assert desc(sale).startswith("#salida 12:00\nLlaves en el buzón\n\n" + SEPARADOR), cancela
+        assert desc(entra).startswith("#entrada 16:00\nLlaves en el buzón\n\n" + SEPARADOR), cancela
         assert (hora(sale), hora(entra)) == ("2026-11-05 12:00", "2026-11-05 16:00")
         assert _acuerdos(cal, "SALE1") == (None, "12:00") and _acuerdos(cal, "ENTRA2") == ("16:00", None)
         if cancela == "ENTRA2":
@@ -1828,11 +1833,11 @@ def test_R5_recalcular_junta_las_salidas_y_entradas_del_mismo_dia_ya_escritas(tm
         ["entrada", "relevo", "salida"]
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert relevo["id"] == antes_id(antes, "ENTRA2", "entrada"), "la entrada se convierte en el relevo"
-    assert relevo["description"].startswith(
+    assert desc(relevo).startswith(
         "#entrada 17:00\nNota de Laura\n#salida 12:00\nNota de Marc\n\n" + SEPARADOR + "\n🔴 SALE: Marc Pérez · Código SALE1\n")
     assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 12:00 ✅ · 2 pers · entra 17:00 ✅"
-    assert s.cal.ev("ENTRA2", "salida")["description"].startswith("#salida 10:00\n\n" + SEPARADOR)
-    assert s.cal.ev("SALE1")["description"].startswith("#entrada 16:00\n\n" + SEPARADOR)
+    assert desc(s.cal.ev("ENTRA2", "salida")).startswith("#salida 10:00\n\n" + SEPARADOR)
+    assert desc(s.cal.ev("SALE1")).startswith("#entrada 16:00\n\n" + SEPARADOR)
     assert _acuerdos(cal, "SALE1") == ("16:00", "12:00") and _acuerdos(cal, "ENTRA2") == ("17:00", "10:00"), \
         "cada etiqueta sigue siendo de su reserva"
 
@@ -1948,13 +1953,13 @@ def test_R9_el_relevo_lleva_un_solo_locker_donde_deja_la_llave_limpieza_y_la_rec
     _guardar(cal, _reserva("ANT1", "2026-11-01", "2026-11-07", alojamiento=anton.nombre))
     _guardar(cal, _reserva("LAV1", "2026-10-28", "2026-11-05"))
     _guardar(cal, _reserva("LAV2", "2026-11-05", "2026-11-08"))
-    relevo = s.cal.ev("LAV2", "relevo")["description"]
+    relevo = desc(s.cal.ev("LAV2", "relevo"))
     assert relevo.endswith("\n\n🔑 Locker (Lavapies): https://k/compartido") and relevo.count("🔑") == 1
 
     # Si el día del relevo Antón Martín no tiene huésped, los dos links, una sola vez
     _guardar(cal, _reserva("ANT1", "2026-11-01", "2026-11-04", alojamiento=anton.nombre))
     _guardar(cal, _reserva("LAV2", "2026-11-05", "2026-11-08"))
-    relevo = s.cal.ev("LAV2", "relevo")["description"]
+    relevo = desc(s.cal.ev("LAV2", "relevo"))
     assert relevo.endswith(
         "🔑 Locker: Antón Martín no tiene huésped y su llave puede estar en uno de los dos. Prueba Lavapies y, si está "
         "ocupado, Lavapies II. Avisa al anfitrión de cuál has usado: es el que hay que mandar al huésped que entra." + DOS_LINKS)
@@ -1991,10 +1996,10 @@ def test_R10_la_salida_acordada_en_la_entrada_del_que_sale_sigue_siendo_suya_si_
         finally:
             reglas.es_relevo = original
         entrada = s.cal.ev("A1")
-        entrada["description"] = "#salida 12:00\nNota de A\n\n" + entrada["description"]
+        entrada["description"] = "#salida 12:00\nNota de A\n\n" + desc(entrada)
         if entrada_en_la_salida:                                      # al juntarse B1, A1 se junta antes con Z1
             salida = s.cal.ev("A1", "salida")
-            salida["description"] = "#entrada 16:00\n\n" + salida["description"]
+            salida["description"] = "#entrada 16:00\n\n" + desc(salida)
         return cal
 
     def paso(cal):
@@ -2011,8 +2016,8 @@ def test_R10_la_salida_acordada_en_la_entrada_del_que_sale_sigue_siendo_suya_si_
         assert _acuerdos(cal, "A1") == acuerdos, "su #salida no se pierde"
         relevo = s.cal.ev("B1", "relevo")
         assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 12:00 ✅ · 2 pers"
-        assert relevo["description"].startswith("#salida 12:00\n\n" + SEPARADOR), "va al relevo en el que sale A1"
-        assert s.cal.ev("A1", "relevo")["description"].startswith(
+        assert desc(relevo).startswith("#salida 12:00\n\n" + SEPARADOR), "va al relevo en el que sale A1"
+        assert desc(s.cal.ev("A1", "relevo")).startswith(
             ("Nota de A\n#entrada 16:00" if entrada_en_la_salida else "Nota de A") + "\n\n" + SEPARADOR), "donde sería de Z1, no"
         assert _sin_escrituras(s, cal, hoy)
         referencia = _foto(s)
@@ -2060,9 +2065,9 @@ def test_R12_el_locker_del_relevo_es_el_mismo_por_correo_y_al_recalcular(tmp_pat
     _guardar(cal, _reserva("LAV1", "2026-10-01", "2026-10-20"))     # entró antes del rango de recalcular
     _guardar(cal, _reserva("LAV2", "2026-10-20", "2026-10-25"))
     final = "es el que hay que mandar al huésped que entra." + DOS_LINKS
-    assert s.cal.ev("LAV2", "relevo")["description"].endswith(final)
+    assert desc(s.cal.ev("LAV2", "relevo")).endswith(final)
     assert _sin_escrituras(s, cal, date(2026, 10, 13))
-    assert s.cal.ev("LAV2", "relevo")["description"].endswith(final)
+    assert desc(s.cal.ev("LAV2", "relevo")).endswith(final)
 
 
 def test_R13_si_el_que_sale_cambia_de_dia_su_salida_vuelve_y_el_relevo_se_separa_en_la_misma_pasada(tmp_path):
@@ -2075,7 +2080,7 @@ def test_R13_si_el_que_sale_cambia_de_dia_su_salida_vuelve_y_el_relevo_se_separa
         _guardar(cal, _reserva("SALE1", "2026-12-01", "2026-12-05"))
         _guardar(cal, _reserva("ENTRA2", "2026-12-05", "2026-12-08"))
         relevo = s.cal.ev("ENTRA2", "relevo")
-        relevo["description"] = "#salida 12:00\n#entrada 16:00\nLlaves en el buzón\n" + relevo["description"]
+        relevo["description"] = "#salida 12:00\n#entrada 16:00\nLlaves en el buzón\n" + desc(relevo)
         original = s.cal.request
         if cortar:                                                  # se corta al escribir el relevo
             s.cal.request = lambda metodo, url, **kw: (Respuesta(400, texto="corte") if metodo != "GET" and url.endswith(relevo["id"])
@@ -2095,9 +2100,9 @@ def test_R13_si_el_que_sale_cambia_de_dia_su_salida_vuelve_y_el_relevo_se_separa
         sale, entra = s.cal.ev("SALE1", "salida"), s.cal.ev("ENTRA2")
         assert sale["start"]["dateTime"] == f"{nueva}T12:00:00"
         assert sale["summary"] == "🔴 SALIDA Lavapiés · sale 12:00 ✅"
-        assert sale["description"].startswith("#salida 12:00\nLlaves en el buzón\n\n" + SEPARADOR)
+        assert desc(sale).startswith("#salida 12:00\nLlaves en el buzón\n\n" + SEPARADOR)
         assert entra["summary"] == "🟢 ENTRADA Lavapiés · 2 pers · entra 16:00 ✅"
-        assert entra["description"].startswith("#entrada 16:00\nLlaves en el buzón\n\n" + SEPARADOR)
+        assert desc(entra).startswith("#entrada 16:00\nLlaves en el buzón\n\n" + SEPARADOR)
         assert _sin_escrituras(s, cal, date(2026, 11, 20))
         referencia = _foto(s)
 
@@ -2123,7 +2128,7 @@ def test_R14_la_copia_del_que_sale_en_el_relevo_se_pone_al_dia_sin_reescribir_de
     cal.recalcular_limpiezas(date(2026, 10, 13))
     entrada = s.cal.ev("SALE1")
     assert entrada["summary"] == "🟢 ENTRADA Lavapiés · 4 pers", "se rehace con la copia al día"
-    assert "📝 Peticiones:\n   • Cuna" in entrada["description"]
+    assert "📝 Peticiones:\n   • Cuna" in desc(entrada)
     assert _sin_escrituras(s, cal, date(2026, 10, 13))
 
 
@@ -2155,13 +2160,13 @@ def test_R16_la_salida_acordada_que_pasa_al_relevo_siguiente_no_se_pierde_si_ese
         reglas.es_relevo = original
     _guardar(cal, _reserva("B1", "2026-10-20", "2026-10-25"))
     entrada = s.cal.ev("A1")
-    entrada["description"] = "#salida 12:00\n\n" + entrada["description"]
+    entrada["description"] = "#salida 12:00\n\n" + desc(entrada)
     relevo = s.cal.ev("B1", "relevo")
     relevo["start"]["dateTime"] = "2026-10-20T09:00:00"               # arrastrado sin querer: hay que reescribirlo
     cal.recalcular_limpiezas(date(2026, 10, 13))
     assert _partes(s) == ["A1 relevo", "B1 relevo", "B1 salida", "Z1 entrada"]
     assert _acuerdos(cal, "A1") == (None, "12:00")
-    assert s.cal.ev("B1", "relevo")["description"].startswith("#salida 12:00\n\n")
+    assert desc(s.cal.ev("B1", "relevo")).startswith("#salida 12:00\n\n")
     assert hora(s.cal.ev("B1", "relevo")) == "2026-10-20 12:00"
     assert _sin_escrituras(s, cal, date(2026, 10, 13))
 
@@ -2197,7 +2202,7 @@ def test_R17_el_registro_cuenta_solo_lo_que_se_junta_o_separa_y_dice_que_salida_
     _guardar(cal, _reserva("SALE1", "2026-11-01", "2026-11-05"))
     _guardar(cal, _reserva("ENTRA2", "2026-11-05", "2026-11-08"))
     relevo = s.cal.ev("ENTRA2", "relevo")
-    relevo["description"] = "#salida 12:00\n" + relevo["description"]
+    relevo["description"] = "#salida 12:00\n" + desc(relevo)
     privadas = s.cal.ev("SALE1")["extendedProperties"]["private"]
     privadas["airbnb_estado_0"] = privadas["airbnb_estado_0"].replace('"cancelada":false', '"cancelada":true')   # cancelada por otra vía
     caplog.clear()
@@ -2228,7 +2233,7 @@ def test_R18_una_linea_con_salida_y_entrada_no_lleva_la_entrada_al_relevo_de_la_
         reglas.es_relevo = original
     _guardar(cal, _reserva("B1", "2026-11-05", "2026-11-08"))         # A1 ya sale en el relevo de B1
     entrada = s.cal.ev("A1")
-    entrada["description"] = "#salida 10:00 #entrada 17:00\n\n" + entrada["description"]
+    entrada["description"] = "#salida 10:00 #entrada 17:00\n\n" + desc(entrada)
 
     cal.recalcular_limpiezas(date(2026, 10, 13))                     # Z1 y A1 se juntan
     assert _acuerdos(cal, "A1") == ("17:00", "10:00")
@@ -2284,7 +2289,7 @@ def test_R20_el_nombre_anadido_a_la_salida_se_queda_y_el_resto_del_titulo_sigue_
     _guardar(cal, _reserva("SOLA1", "2026-11-01", "2026-11-05"))
     salida = s.cal.ev("SOLA1", "salida")
     salida["summary"] = "(Caro H)" + salida["summary"]
-    salida["description"] = "#salida 12:00\n" + salida["description"]
+    salida["description"] = "#salida 12:00\n" + desc(salida)
     cal.recalcular_limpiezas(hoy)
     salida = s.cal.ev("SOLA1", "salida")
     assert salida["summary"] == "(Caro H)🔴 SALIDA Lavapiés · sale 12:00 ✅"
@@ -2299,7 +2304,7 @@ def test_R20_el_nombre_anadido_a_la_salida_se_queda_y_el_resto_del_titulo_sigue_
     # El anfitrión quita el nombre: el título vuelve a ser automático y el nombre no vuelve
     salida = s.cal.ev("SOLA1", "salida")
     salida["summary"] = "🔴 SALIDA Lavapiés · sale 12:00 ✅"
-    salida["description"] = salida["description"].replace("#salida 12:00\n", "")
+    salida["description"] = desc(salida).replace("#salida 12:00\n", "")
     cal.recalcular_limpiezas(hoy)
     assert s.cal.ev("SOLA1", "salida")["summary"] == "🔴 SALIDA Lavapiés · sale 11:00"
     assert _sin_escrituras(s, cal, hoy)
@@ -2315,7 +2320,7 @@ def test_R21_un_titulo_reescrito_por_el_anfitrion_no_se_toca_y_al_juntarse_pasa_
     _guardar(cal, _reserva("SOLA1", "2026-11-01", "2026-11-04"))
     salida = s.cal.ev("SOLA1", "salida")
     salida["summary"] = "Heidy limpia Lavapiés"
-    salida["description"] = "#salida 12:00\n" + salida["description"]
+    salida["description"] = "#salida 12:00\n" + desc(salida)
     cal.recalcular_limpiezas(hoy)
     salida = s.cal.ev("SOLA1", "salida")
     assert salida["summary"] == "Heidy limpia Lavapiés", "como hasta ahora: el título es suyo"
@@ -2324,12 +2329,12 @@ def test_R21_un_titulo_reescrito_por_el_anfitrion_no_se_toca_y_al_juntarse_pasa_
     s = Entorno(tmp_path / "salida")
     cal = _separados(s, lambda t: "Heidy limpia Lavapiés", "(Caro H)")
     salida = s.cal.ev("SALE1", "salida")
-    salida["description"] = "#salida 12:00\n" + salida["description"]
+    salida["description"] = "#salida 12:00\n" + desc(salida)
     cal.recalcular_limpiezas(hoy)
     assert _partes(s) == ["ENTRA2 relevo", "ENTRA2 salida", "SALE1 entrada"]
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert relevo["summary"] == "(Caro H)🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 12:00 ✅ · 2 pers"
-    assert relevo["description"].startswith("#salida 12:00\nHeidy limpia Lavapiés\n\n" + SEPARADOR + "\n")
+    assert desc(relevo).startswith("#salida 12:00\nHeidy limpia Lavapiés\n\n" + SEPARADOR + "\n")
     assert _sin_escrituras(s, cal, hoy)
 
     # Y si es el título de la entrada el que es suyo, el relevo lleva lo añadido a la salida
@@ -2338,7 +2343,7 @@ def test_R21_un_titulo_reescrito_por_el_anfitrion_no_se_toca_y_al_juntarse_pasa_
     cal.recalcular_limpiezas(hoy)
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert relevo["summary"] == "(Caro H)🔄 SALIDA Y ENTRADA Lavapiés · [LIMPIEZA OK] · sale 11:00 · 2 pers"
-    assert relevo["description"].startswith("Entra familia García\n\n" + SEPARADOR + "\n")
+    assert desc(relevo).startswith("Entra familia García\n\n" + SEPARADOR + "\n")
     assert _sin_escrituras(s, cal, hoy)
 
 
@@ -2366,7 +2371,7 @@ def test_R22_al_separarse_el_relevo_lo_anadido_al_titulo_va_a_los_dos_eventos(tm
         assert _partes(s) == ["ENTRA2 entrada", "ENTRA2 salida", "SALE1 entrada", "SALE1 salida"], nombre
         assert (s.cal.ev("SALE1", "salida")["summary"], s.cal.ev("ENTRA2")["summary"]) == (sale, entra), nombre
         for ev in (s.cal.ev("SALE1", "salida"), s.cal.ev("ENTRA2")):
-            assert ev["description"].startswith(notas + SEPARADOR), nombre
+            assert desc(ev).startswith(notas + SEPARADOR), nombre
         assert _sin_escrituras(s, cal, date(2026, 10, 13)), nombre
 
 
@@ -2381,10 +2386,10 @@ def test_R23_eventos_de_la_version_anterior_con_un_nombre_en_el_titulo_se_separa
     # Lo que dejó la versión anterior: títulos cambiados a mano, que ya no tocaba, y acuerdos posteriores
     sola = s.cal.ev("SOLA3", "salida")
     sola["summary"] = "(Caro H)" + sola["summary"]
-    sola["description"] = "#salida 12:00\n" + sola["description"]
+    sola["description"] = "#salida 12:00\n" + desc(sola)
     relevo = s.cal.ev("R2", "relevo")
     relevo["summary"] = relevo["summary"] + " · limpia Heidy"
-    relevo["description"] = "#entrada 13:00\n" + relevo["description"]
+    relevo["description"] = "#entrada 13:00\n" + desc(relevo)
     assert not any("airbnb_titulo_mano" in ev["extendedProperties"]["private"] for ev in s.cal.eventos.values())
     antes = copy.deepcopy(s.cal.eventos)
     Calendario(s.cfg, s.cal, dormir=lambda _: None).recalcular_limpiezas(hoy, dias=None, simulacion=True)
@@ -2429,7 +2434,7 @@ def test_R25_juntar_o_separar_con_nombres_cortado_en_cualquier_escritura_no_pier
         s.cal.ev("ENTRA2", "relevo")["summary"] = relevo(s.cal.ev("ENTRA2", "relevo")["summary"])
 
     def visibles(s):
-        texto = "\n".join(ev["summary"] + ev["description"] for ev in s.cal.eventos.values())
+        texto = "\n".join(ev["summary"] + desc(ev) for ev in s.cal.eventos.values())
         return {n for n in nombres if n in texto}
 
     casos = {"juntar": (("(Caro H)", "(Heidy)"), lambda s: None, juntar),
@@ -2484,7 +2489,7 @@ def test_R26_una_etiqueta_en_un_titulo_que_pasa_a_las_notas_no_es_un_acuerdo(tmp
         _guardar(cal, {**leer_estado(cal.buscar_eventos_reserva("B1", None, None, None)), "cancelada": True})
         cal.recalcular_limpiezas(hoy)
         for ev in (s.cal.ev("A1", "salida"), s.cal.ev("B1")):
-            assert ev["description"].startswith("Relevo Caro\n\n" + SEPARADOR), etiqueta
+            assert desc(ev).startswith("Relevo Caro\n\n" + SEPARADOR), etiqueta
         assert (_acuerdos(cal, "A1"), _acuerdos(cal, "B1")) == ((None, None), (None, None)), etiqueta
         assert (hora(s.cal.ev("A1")), hora(s.cal.ev("B1", "salida"))) == ("2026-11-01 15:00", "2026-11-08 11:00"), etiqueta
         assert _sin_escrituras(s, cal, hoy), etiqueta
@@ -2493,7 +2498,7 @@ def test_R26_una_etiqueta_en_un_titulo_que_pasa_a_las_notas_no_es_un_acuerdo(tmp
     cal = _separados(s, lambda t: "Caro limpia #entrada 16:00", lambda t: "Entra familia García #salida 09:00")
     cal.recalcular_limpiezas(hoy)
     relevo = s.cal.ev("ENTRA2", "relevo")
-    assert relevo["description"].startswith("Caro limpia\nEntra familia García\n\n" + SEPARADOR)
+    assert desc(relevo).startswith("Caro limpia\nEntra familia García\n\n" + SEPARADOR)
     assert (_acuerdos(cal, "SALE1"), _acuerdos(cal, "ENTRA2")) == ((None, None), (None, None))
     assert hora(relevo) == "2026-11-05 11:00" and "entra 16:00" not in relevo["summary"]
     assert _sin_escrituras(s, cal, hoy)
@@ -2508,12 +2513,12 @@ def test_R27_un_nombre_se_separa_aunque_el_anfitrion_haya_puesto_al_dia_el_resto
     # La versión anterior no ponía al día un título cambiado: el anfitrión cambió la hora a mano
     salida = s.cal.ev("S1", "salida")
     salida["summary"] = "(Caro H)🔴 SALIDA Lavapiés · sale 12:00 ✅"
-    salida["description"] = "#salida 12:00\n" + salida["description"]
+    salida["description"] = "#salida 12:00\n" + desc(salida)
     cal.recalcular_limpiezas(hoy, dias=None)
     assert s.cal.ev("S1", "salida")["summary"] == "(Caro H)🔴 SALIDA Lavapiés · sale 12:00 ✅"
     assert _sin_escrituras(s, cal, hoy)
     salida = s.cal.ev("S1", "salida")
-    salida["description"] = salida["description"].replace("#salida 12:00\n", "")
+    salida["description"] = desc(salida).replace("#salida 12:00\n", "")
     cal.recalcular_limpiezas(hoy, dias=None)
     assert s.cal.ev("S1", "salida")["summary"] == "(Caro H)🔴 SALIDA Lavapiés · sale 11:00"
 
@@ -2522,12 +2527,12 @@ def test_R27_un_nombre_se_separa_aunque_el_anfitrion_haya_puesto_al_dia_el_resto
     cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
     _guardar(cal, _reserva("E1", "2026-12-01", "2026-12-04"))
     entrada = s.cal.ev("E1")
-    entrada["description"] = "#entrada 16:00\n" + entrada["description"]
+    entrada["description"] = "#entrada 16:00\n" + desc(entrada)
     cal.recalcular_limpiezas(hoy, dias=None)
     entrada = s.cal.ev("E1")
     assert entrada["summary"] == "🟢 ENTRADA Lavapiés · 2 pers · entra 16:00 ✅"
     entrada["summary"] = "(Caro H)" + entrada["summary"]
-    entrada["description"] = entrada["description"].replace("#entrada 16:00\n", "")
+    entrada["description"] = desc(entrada).replace("#entrada 16:00\n", "")
     cal.recalcular_limpiezas(hoy, dias=None)
     assert s.cal.ev("E1")["summary"] == "(Caro H)🟢 ENTRADA Lavapiés · 2 pers"
     assert _sin_escrituras(s, cal, hoy)
@@ -2575,3 +2580,89 @@ def test_un_registro_de_cuando_habia_borradores_se_lee_y_se_guarda_sin_ellos(tmp
     guardado = json.loads(ruta.read_text("utf-8"))
     assert "borradores" not in guardado and "privado" not in guardado, "lo de los borradores desaparece al guardar"
     assert guardado["procesados"] == {"a": "2026-12-09T10:00:00+00:00"}
+
+
+# ---------------------------------------------------------------------------
+#  Descripción en HTML: los links en <a href> (15/12/2026: en la app de iPhone el link del locker salía cortado)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("texto", [
+    "", "una línea", "—— separador ——\n", "a\n\nb\n", "Tom & Jerry &amp; &nbsp; &lt;3 <b>no es HTML</b> < > \"' ",
+    "   • Lavapies: https://k/compartido\n   • Lavapies II: https://k/alternativo",
+    "🔑 Locker (Lavapies): https://access.keynest.com/02AB83A59B49935C9BB1F5F643C249ED",
+    "Mira https://ejemplo.com/a?b=1&c=2). Y (https://x.es/y), https://z.es/. Fin.", "  sangría\tcon tab ",
+    "#entrada 12:00\n👤 Ana · Código HM1\n\n🕒 Llegada: jue 26/11 a las 16:00   ·   Salida",
+])
+def test_H1_la_descripcion_en_html_se_lee_igual_que_el_texto(texto):
+    from airbnb_calendar.calendario import _html
+    assert _texto_plano(_html(texto)) == texto
+    assert "\n" not in _html(texto), "un \\n además del <br> sería otro salto de línea al leerla"
+
+
+def test_H2_cada_link_va_entero_en_un_enlace_sin_la_puntuacion_del_final():
+    from airbnb_calendar.calendario import _html
+    url = "https://access.keynest.com/02AB83A59B49935C9BB1F5F643C249ED"
+    assert _html(f"🔑 Locker (Lavapies): {url}") == f'🔑 Locker (Lavapies): <a href="{url}">{url}</a>'
+    assert _html("ver https://a.es/b?c=1&d=2.") == 'ver <a href="https://a.es/b?c=1&amp;d=2">https://a.es/b?c=1&amp;d=2</a>.'
+    assert _html("   • x") == "&nbsp;&nbsp;&nbsp;• x", "la sangría se ve"
+
+
+def test_H3_el_link_del_locker_va_en_un_enlace_en_los_eventos(tmp_path):
+    from datetime import date
+    s = Entorno(tmp_path)
+    _lockers_compartidos(s)
+    url = "https://access.keynest.com/02AB83A59B49935C9BB1F5F643C249ED"
+    s.cfg.alojamientos[1].locker = url
+    cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
+    _guardar(cal, _reserva("LAV1", "2026-12-01", "2026-12-05"))
+    _guardar(cal, _reserva("LAV2", "2026-12-05", "2026-12-08"))
+    relevo = s.cal.ev("LAV2", "relevo")
+    assert f'<a href="{url}">{url}</a>' in relevo["description"]
+    assert desc(relevo).endswith("\n\n🔑 Locker: Antón Martín no tiene huésped y su llave puede estar en uno de los dos. "
+                                 "Prueba Lavapies y, si está ocupado, Lavapies II. Avisa al anfitrión de cuál has usado: es "
+                                 f"el que hay que mandar al huésped que entra.\n   • Lavapies: {url}\n"
+                                 "   • Lavapies II: https://k/alternativo")
+    assert relevo["extendedProperties"]["private"]["airbnb_formato"] == "html"
+    assert _sin_escrituras(s, cal, date(2026, 12, 1))
+
+
+def test_H4_los_eventos_en_texto_plano_pasan_a_html_una_vez_sin_tomarlo_por_un_cambio_a_mano(tmp_path):
+    """Los eventos que escribió la versión anterior (texto plano) se reescriben en HTML al revisarlos, con las notas y
+    acuerdos del anfitrión, y siguen siendo del script: lo que cambie después se sigue escribiendo."""
+    from datetime import date
+    s = Entorno(tmp_path)
+    cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
+    _guardar(cal, _reserva("LAV1", "2026-12-01", "2026-12-05"))
+    _guardar(cal, _reserva("LAV2", "2026-12-05", "2026-12-08"))
+    relevo = s.cal.ev("LAV2", "relevo")
+    for ev in s.cal.eventos.values():                    # como los dejó la versión anterior
+        ev["description"] = desc(ev)
+        del ev["extendedProperties"]["private"]["airbnb_formato"]
+    relevo["description"] = "#salida 12:00\nNota & <cosas>\n\n" + relevo["description"]   # editada en la app del móvil
+
+    cal.recalcular_limpiezas(date(2026, 12, 1))
+    relevo = s.cal.ev("LAV2", "relevo")
+    assert relevo["description"].startswith("#salida 12:00<br>Nota &amp; &lt;cosas&gt;<br><br>——"), "en HTML"
+    assert desc(relevo).startswith("#salida 12:00\nNota & <cosas>\n\n——"), "con lo del anfitrión"
+    assert "sale 12:00" in relevo["summary"], "y su acuerdo aplicado"
+    assert all("<br>" in ev["description"] and ev["extendedProperties"]["private"]["airbnb_formato"] == "html"
+               for ev in s.cal.eventos.values())
+    assert _sin_escrituras(s, cal, date(2026, 12, 1)), "solo una vez"
+
+    # Sigue siendo del script: un cambio de la reserva se escribe
+    _guardar(cal, _reserva("LAV2", "2026-12-05", "2026-12-08", total=3))
+    assert "3 pers" in s.cal.ev("LAV2", "relevo")["summary"] and "👥 Entran: 3" in desc(s.cal.ev("LAV2", "relevo"))
+
+
+def test_H5_si_google_guarda_el_html_con_otra_forma_no_se_reescribe(tmp_path):
+    from datetime import date
+    s = Entorno(tmp_path)
+    _lockers_compartidos(s)
+    cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
+    _guardar(cal, _reserva("LAV1", "2026-12-01", "2026-12-05"))
+    _guardar(cal, _reserva("LAV2", "2026-12-05", "2026-12-08"))
+    for ev in s.cal.eventos.values():
+        ev["description"] = (ev["description"].replace("<br>", "<br/>").replace("&nbsp;", "\xa0")
+                             .replace("<a href=", '<a target="_blank" rel="noopener" href='))
+    assert _sin_escrituras(s, cal, date(2026, 12, 1))
