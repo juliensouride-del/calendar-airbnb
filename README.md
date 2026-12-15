@@ -34,6 +34,8 @@ La descripción de la salida dice la hora de salida y el locker. Si el huésped 
 🔑 Locker: https://access.keynest.com/…
 ```
 
+Las descripciones se guardan en HTML, con cada link como enlace: así la app de Calendar del móvil abre el link entero (con texto plano, la de iPhone a veces lo cortaba a mitad). Se ven igual que el texto de arriba.
+
 La descripción de la entrada tiene todo lo demás, de lo más urgente a lo menos:
 
 ```
