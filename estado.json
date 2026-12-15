@@ -1,14 +1,6 @@
 {
   "inicio": "2026-10-10T17:29:33.325298+00:00",
   "procesados": {
-    "INBOX:1274556880:377715": "2026-12-04T07:31:04+00:00",
-    "mid:<AyopY_KfRiWRhJIu8h_e7w@geopod-ismtpd-162>": "2026-12-04T07:31:04+00:00",
-    "INBOX:1274556880:377717": "2026-12-04T08:03:29+00:00",
-    "mid:<ztelE-HHQseEJTPxzjpPeg@geopod-ismtpd-36>": "2026-12-04T08:03:29+00:00",
-    "INBOX:1274556880:377718": "2026-12-04T08:17:16+00:00",
-    "mid:<Hf-YMekwQ72wY9dE7aRUaQ@geopod-ismtpd-0>": "2026-12-04T08:17:16+00:00",
-    "INBOX:1274556880:377719": "2026-12-04T08:27:35+00:00",
-    "mid:<4Hyw4KTnSbWszCyy8aoqAQ@geopod-ismtpd-41>": "2026-12-04T08:27:35+00:00",
     "INBOX:1274556880:377730": "2026-12-04T11:59:16+00:00",
     "mid:<-2t694hCT2qZDVTBRwbzvA@geopod-ismtpd-76>": "2026-12-04T11:59:16+00:00",
     "INBOX:1274556880:377735": "2026-12-04T14:47:39+00:00",
@@ -276,7 +268,35 @@
     "INBOX:1274556880:378130": "2026-12-14T08:59:27+00:00",
     "mid:<xhQYPkiSQta6HSJzhWhI2g@geopod-ismtpd-36>": "2026-12-14T08:59:27+00:00",
     "INBOX:1274556880:378136": "2026-12-14T09:21:23+00:00",
-    "mid:<mFzm4GqyQbOmhlFu9TbeRg@geopod-ismtpd-1>": "2026-12-14T09:21:23+00:00"
+    "mid:<mFzm4GqyQbOmhlFu9TbeRg@geopod-ismtpd-1>": "2026-12-14T09:21:23+00:00",
+    "INBOX:1274556880:378139": "2026-12-14T11:03:45+00:00",
+    "mid:<dH_JMdU7TECiNc7RTP9CnQ@geopod-ismtpd-26>": "2026-12-14T11:03:45+00:00",
+    "INBOX:1274556880:378142": "2026-12-14T11:09:52+00:00",
+    "mid:<BP0dKw9cSpiOg4WNMfktlQ@geopod-ismtpd-18>": "2026-12-14T11:09:52+00:00",
+    "INBOX:1274556880:378143": "2026-12-14T11:49:47+00:00",
+    "mid:<q-iILj9sT3OAfVYC3ZDxcg@geopod-ismtpd-24>": "2026-12-14T11:49:47+00:00",
+    "INBOX:1274556880:378144": "2026-12-14T11:52:56+00:00",
+    "mid:<oeKeLlrLRmW2nrOHvzLdxA@geopod-ismtpd-66>": "2026-12-14T11:52:56+00:00",
+    "INBOX:1274556880:378145": "2026-12-14T11:56:02+00:00",
+    "mid:<weBSBqaQQUiaQsRlP3wMYQ@geopod-ismtpd-94>": "2026-12-14T11:56:02+00:00",
+    "INBOX:1274556880:378146": "2026-12-14T11:59:28+00:00",
+    "mid:<OFBVHylCQv2spMS2pFJK-w@geopod-ismtpd-70>": "2026-12-14T11:59:28+00:00",
+    "INBOX:1274556880:378151": "2026-12-14T12:10:28+00:00",
+    "mid:<_wpoGulkRFCry1WlA05Fjg@geopod-ismtpd-21>": "2026-12-14T12:10:28+00:00",
+    "INBOX:1274556880:378152": "2026-12-14T12:12:40+00:00",
+    "mid:<tWgbRBaOTlS9GoZYVyi0Aw@geopod-ismtpd-13>": "2026-12-14T12:12:40+00:00",
+    "INBOX:1274556880:378153": "2026-12-14T12:20:38+00:00",
+    "mid:<D6w4daiVS2m83gh5KyzlLA@geopod-ismtpd-76>": "2026-12-14T12:20:38+00:00",
+    "INBOX:1274556880:378159": "2026-12-14T14:40:07+00:00",
+    "mid:<xMTVDHObTjiqrOA8vAr3kA@geopod-ismtpd-94>": "2026-12-14T14:40:07+00:00",
+    "INBOX:1274556880:378160": "2026-12-14T14:45:10+00:00",
+    "mid:<sHsFGW6bR96AzPbeXqnpSg@geopod-ismtpd-93>": "2026-12-14T14:45:10+00:00",
+    "INBOX:1274556880:378161": "2026-12-14T14:49:27+00:00",
+    "mid:<SlG6EHKATeGLjLetBCLxxg@geopod-ismtpd-67>": "2026-12-14T14:49:27+00:00",
+    "INBOX:1274556880:378162": "2026-12-14T14:57:39+00:00",
+    "mid:<r7HFzGhHQrerxOQdkek3fQ@geopod-ismtpd-117>": "2026-12-14T14:57:39+00:00",
+    "INBOX:1274556880:378164": "2026-12-14T15:21:06+00:00",
+    "mid:<fRYa-VBeTOCzpbYQLQKBnQ@geopod-ismtpd-118>": "2026-12-14T15:21:06+00:00"
   },
   "fallos": {},
   "fecha_fallos": {},
@@ -284,5 +304,5 @@
     "gemini": "2026-11-22T20:17:21.657600+00:00",
     "bandeja": "2026-12-08T18:55:03.111847+00:00"
   },
-  "ultima_ok": "2026-12-14T10:38:13.053097+00:00"
+  "ultima_ok": "2026-12-15T01:22:59.141585+00:00"
 }
