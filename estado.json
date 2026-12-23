@@ -182,7 +182,13 @@
     "INBOX:1274556880:378477": "2026-12-22T19:55:10+00:00",
     "mid:<gBEpB5RhRSyvpxXLnnHD3w@geopod-ismtpd-106>": "2026-12-22T19:55:10+00:00",
     "INBOX:1274556880:378481": "2026-12-23T05:15:44+00:00",
-    "mid:<IpRlmSJ0RUeqNUbRlGBJww@geopod-ismtpd-24>": "2026-12-23T05:15:44+00:00"
+    "mid:<IpRlmSJ0RUeqNUbRlGBJww@geopod-ismtpd-24>": "2026-12-23T05:15:44+00:00",
+    "INBOX:1274556880:378497": "2026-12-23T11:58:37+00:00",
+    "mid:<VKSwqpLVT4q0uMQkQf2m6A@geopod-ismtpd-57>": "2026-12-23T11:58:37+00:00",
+    "INBOX:1274556880:378499": "2026-12-23T13:07:04+00:00",
+    "mid:<xujzKSpmRO2CgoKgHIAVCA@geopod-ismtpd-91>": "2026-12-23T13:07:04+00:00",
+    "INBOX:1274556880:378501": "2026-12-23T13:28:09+00:00",
+    "mid:<YmE6Dv9tRm2uHoNlLwUbQA@geopod-ismtpd-16>": "2026-12-23T13:28:09+00:00"
   },
   "fallos": {},
   "fecha_fallos": {},
@@ -190,5 +196,5 @@
     "gemini": "2026-11-22T20:17:21.657600+00:00",
     "bandeja": "2026-12-08T18:55:03.111847+00:00"
   },
-  "ultima_ok": "2026-12-23T11:21:14.246111+00:00"
+  "ultima_ok": "2026-12-23T13:35:08.514663+00:00"
 }
