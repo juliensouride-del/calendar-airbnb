@@ -288,6 +288,54 @@ def test_limpieza_si_el_anterior_se_fue_la_vispera(cfg):
     assert l["ok"] and not l["mismo_dia"] and (l["dia"], l["desde"], l["hasta"]) == ("2026-11-21", "08:00", "10:30")
 
 
+def test_fecha_salida_anterior_al_envio_sin_ya_salio_se_ignora(r0, cfg):
+    """Caso real (Jon, 29/12 21:40): «We'll be gone by approx 07:30» se guardó como salida el 29/12 a las 07:30."""
+    e = reglas.crear_estado(r0)                                    # Lucía: 26/11 → mié 02/12
+    reglas.fusionar_analisis(e, analisis(hora_salida="07:30", fecha_salida="2026-12-01", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 21:40")
+    assert e["dia_salida"] is None and e["hora_salida"] == "07:30"
+    assert formato.titulo_salida(e, cfg) == "🔴 SALIDA Corazón de Madrid · sale 07:30"
+    assert "🕒 Salida: mié 02/12 a las 07:30" in formato.descripcion_salida(e, cfg)
+
+    # Fecha estrictamente anterior al envío (con o sin hora) sin ya_salio tampoco vale
+    reglas.fusionar_analisis(e, analisis(hora_salida="20:00", fecha_salida="2026-11-30", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 10:00")
+    assert e["dia_salida"] is None and e["hora_salida"] == "20:00"
+    reglas.fusionar_analisis(e, analisis(hora_salida=None, fecha_salida="2026-11-30", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 10:00")
+    assert e["dia_salida"] is None
+
+    # Salida futura el mismo día o a la misma hora sí vale
+    reglas.fusionar_analisis(e, analisis(hora_salida="20:00", fecha_salida="2026-12-01", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 11:34")
+    assert e["dia_salida"] == "2026-12-01" and e["hora_salida"] == "20:00"
+    reglas.fusionar_analisis(e, analisis(hora_salida="19:52", fecha_salida="2026-12-01", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 19:52")
+    assert e["dia_salida"] == "2026-12-01" and e["hora_salida"] == "19:52"
+    reglas.fusionar_analisis(e, analisis(hora_salida=None, fecha_salida="2026-12-01", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 11:34")
+    assert e["dia_salida"] == "2026-12-01" and e["hora_salida"] is None
+
+    # Un mensaje posterior con fecha imposible limpia el dia_salida anterior
+    reglas.fusionar_analisis(e, analisis(hora_salida="07:30", fecha_salida="2026-12-01", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 21:40")
+    assert e["dia_salida"] is None and e["hora_salida"] == "07:30"
+
+    # Si dice en pasado que ya se fue, la fecha anterior al envío sí es válida
+    reglas.fusionar_analisis(e, analisis(hora_salida="07:30", fecha_salida="2026-12-01", ya_salio=True),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 21:40")
+    assert e["dia_salida"] == "2026-12-01" and e["hora_salida"] == "07:30"
+    reglas.fusionar_analisis(e, analisis(hora_salida="20:00", fecha_salida="2026-11-30", ya_salio=True),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 10:00")
+    assert e["dia_salida"] == "2026-11-30" and e["hora_salida"] == "20:00"
+
+    # Si además antes había salida tardía y el nuevo mensaje trae 07:30 del día de salida, se limpia salida_tardia
+    e.update(dia_salida=None, hora_salida="13:00", salida_tardia="13:00")
+    reglas.fusionar_analisis(e, analisis(hora_salida="07:30", fecha_salida="2026-12-01", ya_salio=False),
+                             "huesped", cfg=cfg, enviado_el="2026-12-01 21:40")
+    assert e["dia_salida"] is None and e["hora_salida"] == "07:30" and e["salida_tardia"] is None
+
+
 def test_llegar_antes_o_salir_despues_del_horario_cuenta_como_peticion(r0, cfg):
     e = reglas.crear_estado(r0)
     reglas.fusionar_analisis(e, analisis(hora_llegada="11:00", hora_salida="14:00"), "huesped", cfg=cfg)
@@ -321,6 +369,7 @@ def test_peticion_gemini_incluye_contexto_esquema_y_texto():
     assert p["generationConfig"]["responseMimeType"] == "application/json"
     assert p["generationConfig"]["responseSchema"]["properties"]["cuna"]["enum"] == ["si", "no", "sin_mencion"]
     assert "fecha_salida" in p["generationConfig"]["responseSchema"]["required"]
+    assert "ya_salio" in p["generationConfig"]["responseSchema"]["required"]
     assert p["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
     assert "thinkingConfig" not in construir_peticion("x", {}, "gemini-2.5-flash", "low")["generationConfig"]
 
@@ -332,11 +381,14 @@ def test_respuesta_gemini_se_valida_y_normaliza():
                  '"entrada_anticipada":"12:00","salida_tardia":"null",'
                  '"otras_peticiones":["Trona",""]}\n```'},
     ]}}]})
-    assert a == {"hora_llegada": "09:30", "hora_salida": None, "fecha_salida": None, "entrada_anticipada": "12:00",
-                 "salida_tardia": None, "sofa_cama": "sin_mencion", "cuna": "si", "otras_peticiones": ["Trona"]}
+    assert a == {"hora_llegada": "09:30", "hora_salida": None, "fecha_salida": None, "ya_salio": False,
+                 "entrada_anticipada": "12:00", "salida_tardia": None, "sofa_cama": "sin_mencion", "cuna": "si",
+                 "otras_peticiones": ["Trona"]}
     fechas = [interpretar_respuesta({"candidates": [{"content": {"parts": [{"text": json.dumps({"fecha_salida": f})}]}}]})
               ["fecha_salida"] for f in ("2026-11-20", "2026-13-40", "mañana", None)]
     assert fechas == ["2026-11-20", None, None, None]
+    assert interpretar_respuesta({"candidates": [{"content": {"parts": [{"text": '{"ya_salio": true}'}]}}]})["ya_salio"] is True
+    assert interpretar_respuesta({"candidates": [{"content": {"parts": [{"text": '{"ya_salio": "true"}'}]}}]})["ya_salio"] is False
     sin_campos = interpretar_respuesta({"candidates": [{"content": {"parts": [{"text": '{"entrada_anticipada":"si"}'}]}}]})
     assert sin_campos["entrada_anticipada"] == "si" and sin_campos["salida_tardia"] is None
     with pytest.raises(RuntimeError, match="SAFETY"):
