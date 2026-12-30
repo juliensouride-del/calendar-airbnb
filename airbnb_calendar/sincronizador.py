@@ -220,7 +220,10 @@ class Sincronizador:
             "peticiones_previas": estado["peticiones"],
         })
         log.info("  Análisis (%s): %s", r.fuente, r.analisis)
-        reglas.fusionar_analisis(estado, r.analisis, r.fuente, self.cfg)
+        fecha_sal = r.analisis.get("fecha_salida")
+        reglas.fusionar_analisis(estado, r.analisis, r.fuente, self.cfg, enviado_el=ctx["fecha_hora"])
+        if fecha_sal and estado.get("checkout") and fecha_sal < estado["checkout"] and not estado.get("dia_salida"):
+            log.warning("  fecha_salida %s ignorada (anterior al envío %s sin ya_salio)", fecha_sal, ctx["fecha_hora"])
         if r.error:
             estado["sin_analizar"] = True
             if not self.registro.puede_avisar("gemini", self.ahora):

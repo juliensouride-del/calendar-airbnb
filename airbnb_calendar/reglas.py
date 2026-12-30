@@ -63,23 +63,30 @@ def actualizar_con_datos(e: dict, d: DatosCorreo) -> dict:
     return e
 
 
-def fusionar_analisis(e: dict, a: dict | None, fuente: str, cfg: Config | None = None) -> dict:
+def fusionar_analisis(e: dict, a: dict | None, fuente: str, cfg: Config | None = None,
+                      enviado_el: str | None = None) -> dict:
     """
     Fusiona el análisis de un mensaje. Los mensajes se procesan en orden: lo último que dice el huésped manda.
-    a: {hora_llegada, hora_salida, fecha_salida, entrada_anticipada, salida_tardia, sofa_cama, cuna, otras_peticiones}
+    a: {hora_llegada, hora_salida, fecha_salida, ya_salio, entrada_anticipada, salida_tardia, sofa_cama, cuna,
+        otras_peticiones}
        Si se va (o se ha ido) un día antes de la salida, se guarda ese día, y su hora no es pedir salir más tarde.
     fuente: 'huesped' (Gemini) | 'palabras' (respaldo por palabras clave)
     cfg: con él, una hora de llegada (salida) anterior (posterior) al horario estándar cuenta como
          petición de entrar antes (salir después), y una posterior (anterior) la anula.
+    enviado_el: fecha y hora de envío del mensaje ('AAAA-MM-DD HH:MM', hora local). Una fecha/hora de salida
+         anterior al envío sin ya_salio=True es imposible para una salida futura y se ignora la fecha.
     """
     if not a:
         return e
     if es_hora_valida(a.get("hora_llegada")):
         e["hora_llegada"] = a["hora_llegada"]
     fecha = a.get("fecha_salida")
+    hora_sal = a.get("hora_salida") if es_hora_valida(a.get("hora_salida")) else None
+    if _fecha_salida_imposible(fecha, hora_sal, enviado_el, bool(a.get("ya_salio"))):
+        fecha = None
     antes_de_la_salida = bool(fecha and e.get("checkout") and fecha < e["checkout"])
-    if es_hora_valida(a.get("hora_salida")) or antes_de_la_salida:
-        e["hora_salida"] = a["hora_salida"] if es_hora_valida(a.get("hora_salida")) else None
+    if hora_sal or antes_de_la_salida:
+        e["hora_salida"] = hora_sal
         e["dia_salida"] = fecha if antes_de_la_salida else None
     elif fecha:
         e["dia_salida"] = None
@@ -98,6 +105,19 @@ def fusionar_analisis(e: dict, a: dict | None, fuente: str, cfg: Config | None =
             e["peticiones"].append(txt)
     e["peticiones"] = e["peticiones"][-10:]
     return e
+
+
+def _fecha_salida_imposible(fecha: str | None, hora: str | None, enviado_el: str | None, ya_salio: bool) -> bool:
+    """True si la fecha (y hora, si la hay) de salida es anterior al envío sin que el huésped diga que ya se fue."""
+    if not fecha or not enviado_el or ya_salio:
+        return False
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})", enviado_el.strip())
+    if not m:
+        return False
+    fecha_envio, hora_envio = m.group(1), m.group(2)
+    if fecha < fecha_envio:
+        return True
+    return fecha == fecha_envio and bool(hora) and hora < hora_envio
 
 
 def _fusionar_solicitud(actual: str | None, pedida, hora_dicha, estandar: str | None, antes: bool) -> str | None:

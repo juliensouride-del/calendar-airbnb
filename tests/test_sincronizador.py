@@ -146,8 +146,10 @@ class GeminiFalso:
         dia = re.search(r"Mensaje enviado el: (\d{4}-\d{2}-\d{2})", txt)
         if re.search(r"leave the apartment around 8 pm", huesped, re.I):      # se va la víspera de la salida
             r.update(hora_salida="20:00", fecha_salida=dia.group(1), salida_tardia="20:00")   # el modelo se lía
+        if re.search(r"gone by approx 07:30", huesped, re.I):                  # caso real (Jon): modelo devuelve día de envío
+            r.update(hora_salida="07:30", fecha_salida=dia.group(1), ya_salio=False)
         if re.search(r"we have left the apartment", huesped, re.I) and enviado:
-            r.update(hora_salida=f"{enviado.group(1)}:{enviado.group(2)}", fecha_salida=dia.group(1))
+            r.update(hora_salida=f"{enviado.group(1)}:{enviado.group(2)}", fecha_salida=dia.group(1), ya_salio=True)
         return Respuesta(200, {"candidates": [{"content": {"parts": [{"text": __import__("json").dumps(r)}]}}]})
 
 
@@ -1745,6 +1747,24 @@ def test_R2b_el_que_sale_se_va_la_vispera_no_pide_salir_mas_tarde(tmp_path):
     relevo = s.cal.ev("ENTRA2", "relevo")
     assert "sale 01/12 19:52" in relevo["summary"]
     assert s.asuntos == []
+
+
+def test_R2c_hora_de_salida_manana_dicha_por_la_noche_no_es_irse_un_dia_antes(tmp_path):
+    """Caso real (Jon, 29/12 21:40): «We'll be gone by approx 07:30» con salida el 30/12. Aunque el modelo devuelva
+    la fecha de envío, 07:30 ya pasó a las 21:40 y no dice que ya se fuera: sale el día de salida a las 07:30."""
+    s = Entorno(tmp_path)
+    cal = Calendario(s.cfg, s.cal, dormir=lambda _: None)
+    _guardar(cal, _reserva("ENTRA2", "2026-12-02", "2026-12-05", alojamiento=s.cfg.alojamientos[0].nombre))
+    s.buzon.recibir(CONF_LUCIA)                                       # Lucía sale el mié 02/12
+    s.buzon.recibir(_mensaje_lucia("Many thanks, understood. We'll be gone by approx 07:30 - thank you!",
+                                   "2026-12-01 21:40"))
+    s.ejecutar()
+    assert s.asuntos == []
+    relevo = s.cal.ev("ENTRA2", "relevo")
+    assert relevo["summary"] == "🔄 SALIDA Y ENTRADA Corazón de Madrid · [LIMPIEZA OK] · sale 07:30 · 2 pers"
+    assert "se va antes" not in desc(relevo)
+    assert "🕒 Salida: mié 02/12 a las 07:30" in desc(relevo)
+    assert "🧹 Limpieza: 02/12 de 08:00 a 15:00 (el huésped anterior sale ese día a las 07:30)" in desc(relevo)
 
 
 def test_R3_salida_acordada_en_el_relevo(tmp_path):
